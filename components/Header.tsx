@@ -16,7 +16,7 @@ export function Header() {
 
   return (
     <header className="calm-flat sticky top-0 z-40 border-b border-line bg-card/95 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3 sm:gap-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 sm:gap-3 sm:px-6 sm:py-3">
         <Link
           href={inCos ? "/cos" : "/"}
           className="flex min-h-11 items-center gap-2 rounded-xl border-2 border-line px-3 font-bold hover:border-ink"
@@ -83,24 +83,24 @@ export function Header() {
             aria-label="Workspace"
             className="order-last flex w-full justify-center sm:order-none sm:mx-auto sm:w-auto"
           >
-            <div className="inline-flex rounded-full border-2 border-line bg-paper p-1">
+            <div className="inline-flex rounded-full border border-line bg-paper p-0.5 sm:border-2 sm:p-1">
               <Link
                 href="/"
                 aria-current={!inCos ? "page" : undefined}
-                className={`flex min-h-10 items-center gap-1.5 rounded-full px-4 font-bold ${
+                className={`relative flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-bold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:h-auto sm:min-h-10 sm:px-4 sm:text-base ${
                   !inCos ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"
                 }`}
               >
-                <Users size={16} aria-hidden /> Team Space
+                <Users size={14} aria-hidden /> Team Space
               </Link>
               <Link
                 href="/cos"
                 aria-current={inCos ? "page" : undefined}
-                className={`flex min-h-10 items-center gap-1.5 rounded-full px-4 font-bold ${
+                className={`relative flex h-8 items-center gap-1.5 rounded-full px-3 text-sm font-bold before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-[''] sm:h-auto sm:min-h-10 sm:px-4 sm:text-base ${
                   inCos ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"
                 }`}
               >
-                <Briefcase size={16} aria-hidden /> Chief of Staff
+                <Briefcase size={14} aria-hidden /> Chief of Staff
               </Link>
             </div>
           </nav>

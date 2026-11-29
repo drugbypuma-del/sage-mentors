@@ -24,7 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         Skip to content
       </a>
       <Header />
-      <main id="main" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+      <main id="main" className="mx-auto max-w-6xl px-4 pb-6 pt-4 sm:px-6 sm:py-8">
         {children}
       </main>
     </Providers>

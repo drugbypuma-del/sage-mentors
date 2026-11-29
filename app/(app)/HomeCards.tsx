@@ -81,15 +81,15 @@ export function HomeCards() {
 
   return (
     <div className="space-y-8 md:space-y-10">
-      <div className="space-y-4 md:space-y-6">
+      <div className="space-y-3 md:space-y-6">
       <div>
-        <h1 className="text-2xl font-bold sm:text-4xl">
+        <h1 className="text-lg leading-tight font-bold sm:text-4xl sm:leading-normal">
           {hello}, {me.name}.
         </h1>
-        <p className="mt-0.5 text-ink-soft sm:mt-1 sm:text-lg">Pick a card to get started.</p>
+        <p className="hidden text-ink-soft sm:mt-1 sm:block sm:text-lg">Pick a card to get started.</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4">
         <HomeCard
           href="/chat"
           tone="chat"
@@ -198,19 +198,19 @@ function HomeCard({
   highlight?: boolean;
 }) {
   const t = TONES[tone];
-  const className = `calm-flat group flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3.5 text-left sm:rounded-3xl sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${t.hover} active:translate-y-0`;
+  const className = `calm-flat group flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3 text-left sm:rounded-3xl sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${t.hover} active:translate-y-0`;
 
   const inner = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className={`calm-plain flex h-10 w-10 items-center justify-center rounded-xl sm:h-14 sm:w-14 sm:rounded-2xl ${t.soft} ${t.ink}`}>
+        <span className={`calm-plain flex h-9 w-9 items-center justify-center rounded-xl sm:h-14 sm:w-14 sm:rounded-2xl ${t.soft} ${t.ink}`}>
           <Icon className="h-5 w-5 sm:h-7 sm:w-7" aria-hidden />
         </span>
         <ArrowRight className="calm-hide hidden text-ink-soft sm:block transition group-hover:translate-x-1" aria-hidden />
       </div>
-      <h2 className="mt-2.5 text-base leading-snug font-bold sm:mt-4 sm:text-2xl">{title}</h2>
+      <h2 className="mt-2 text-base leading-snug font-bold sm:mt-4 sm:text-2xl">{title}</h2>
       <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-ink-soft sm:mt-1 sm:text-base sm:leading-normal">{line}</p>
-      <div className="mt-auto pt-2.5 sm:pt-4">
+      <div className="mt-auto pt-2 sm:pt-4">
         <span
           className={`inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-bold sm:px-3 sm:py-1 sm:text-sm ${
             highlight ? `${t.solid} text-white` : `${t.soft} ${t.ink}`
