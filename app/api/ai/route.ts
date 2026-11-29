@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
 import { AIError, chat, extractJson } from "@/lib/openrouter";
 import { CHANNELS, isChannel } from "@/lib/channels";
-import { MEMBER_NAMES, isChiefEmail, isMemberName, isPartnerName, nameForEmail } from "@/lib/team";
+import { MEMBER_NAMES, isAssigneeChoice, isChiefEmail, isPartnerName, nameForEmail } from "@/lib/team";
 import type { DraftTask, Message, OrganizedDump } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 
@@ -79,8 +79,8 @@ Keep it under 150 words.`,
         const raw = await chat(
           `${ABOUT} Turn meeting notes into clear tasks. Today is ${todayISO()}.
 Reply with ONLY a JSON object, no other words:
-{"tasks":[{"title":"Start with a verb. Max 10 words.","assignee":"Dario|Endre|Todd|Joleen|null","due_date":"YYYY-MM-DD or null"}]}
-Rules: only set assignee if the notes clearly name that person. Turn words like "Friday" into a real date after today. Max 15 tasks. Skip anything that is not a to-do.`,
+{"tasks":[{"title":"Start with a verb. Max 10 words.","assignee":"Dario|Endre|Todd|Joleen|Everyone|null","due_date":"YYYY-MM-DD or null"}]}
+Rules: only set a person's name as assignee if the notes clearly name that person. If the task is for "everyone", "all of us", "the whole team", "each of us", or all 4 people, set assignee to "Everyone". Otherwise use null. Turn words like "Friday" into a real date after today. Max 15 tasks. Skip anything that is not a to-do.`,
           input,
           { maxTokens: 1200 },
         );
@@ -92,7 +92,7 @@ Rules: only set assignee if the notes clearly name that person. Turn words like 
           .slice(0, 15)
           .map((t) => ({
             title: String(t.title).trim().slice(0, 300),
-            assignee: isMemberName(t.assignee) ? t.assignee : null,
+            assignee: isAssigneeChoice(t.assignee) ? t.assignee : null,
             due_date: typeof t.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) ? t.due_date : null,
           }));
         return NextResponse.json({ tasks });

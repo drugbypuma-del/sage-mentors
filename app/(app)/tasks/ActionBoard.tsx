@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, ListChecks, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
-import { MEMBER_NAMES, isMemberName, type MemberName } from "@/lib/team";
+import {
+  EVERYONE,
+  MEMBER_NAMES,
+  expandAssignee,
+  isAssigneeChoice,
+  type AssigneeChoice,
+  type MemberName,
+} from "@/lib/team";
 import type { Task, TaskStatus } from "@/lib/types";
 import { dueLabel } from "@/lib/dates";
 import { useMe } from "@/components/providers";
@@ -34,7 +41,7 @@ export function ActionBoard() {
   const [showAllDone, setShowAllDone] = useState(false);
 
   const [title, setTitle] = useState("");
-  const [assignee, setAssignee] = useState<MemberName | "">(me.name);
+  const [assignee, setAssignee] = useState<AssigneeChoice | "">(me.name);
   const [due, setDue] = useState("");
   const [adding, setAdding] = useState(false);
 
@@ -81,18 +88,21 @@ export function ActionBoard() {
     if (!title.trim()) return;
     setAdding(true);
     setError(null);
-    const { data, error } = await sb
-      .from("tasks")
-      .insert({ title: title.trim(), assignee: assignee || null, due_date: due || null, source: "manual" })
-      .select()
-      .single();
+    // "Everyone" creates 4 separate tasks, one per teammate.
+    const rows = expandAssignee(assignee || null).map((who) => ({
+      title: title.trim(),
+      assignee: who,
+      due_date: due || null,
+      source: "manual",
+    }));
+    const { data, error } = await sb.from("tasks").insert(rows).select();
     setAdding(false);
     if (error || !data) {
-      setError("Could not add the task. Please try again.");
+      setError(rows.length > 1 ? "Could not add the tasks. Please try again." : "Could not add the task. Please try again.");
       return;
     }
-    const t = data as Task;
-    setTasks((list) => (list.some((x) => x.id === t.id) ? list : [...list, t]));
+    const added = data as Task[];
+    setTasks((list) => [...list, ...added.filter((t) => !list.some((x) => x.id === t.id))]);
     setTitle("");
     setDue("");
   };
@@ -145,9 +155,10 @@ export function ActionBoard() {
             <select
               id="new-who"
               value={assignee}
-              onChange={(e) => setAssignee(isMemberName(e.target.value) ? e.target.value : "")}
+              onChange={(e) => setAssignee(isAssigneeChoice(e.target.value) ? e.target.value : "")}
               className="min-h-12 w-full rounded-xl border border-line bg-paper px-3 md:w-36"
             >
+              <option value={EVERYONE}>Everyone</option>
               <option value="">Anyone</option>
               {MEMBER_NAMES.map((n) => (
                 <option key={n} value={n}>

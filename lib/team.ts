@@ -35,6 +35,19 @@ export function isMemberName(v: unknown): v is MemberName {
   return typeof v === "string" && (MEMBER_NAMES as string[]).includes(v);
 }
 
+/** "Everyone" is only a choice in the UI. Saving it creates one task per teammate. */
+export const EVERYONE = "Everyone" as const;
+export type AssigneeChoice = MemberName | typeof EVERYONE;
+
+export function isAssigneeChoice(v: unknown): v is AssigneeChoice {
+  return v === EVERYONE || isMemberName(v);
+}
+
+/** Turns a dropdown choice into the assignee(s) to save: "Everyone" becomes all 4 names. */
+export function expandAssignee(choice: AssigneeChoice | null): (MemberName | null)[] {
+  return choice === EVERYONE ? [...MEMBER_NAMES] : [choice];
+}
+
 export function isPartnerName(v: unknown): v is PartnerName {
   return typeof v === "string" && (PARTNER_NAMES as string[]).includes(v);
 }

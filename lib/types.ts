@@ -1,5 +1,5 @@
 import type { ChannelId } from "./channels";
-import type { MemberName, PartnerName } from "./team";
+import type { AssigneeChoice, MemberName, PartnerName } from "./team";
 
 export type TaskStatus = "todo" | "doing" | "done";
 export type FileKind = "doc" | "sheet" | "slides" | "folder" | "pdf" | "link";
@@ -72,7 +72,7 @@ export interface CosNote {
 
 export interface DraftTask {
   title: string;
-  assignee: MemberName | null;
+  assignee: AssigneeChoice | null;
   due_date: string | null;
 }
 

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CircleCheck, Plus, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
-import { MEMBER_NAMES, isMemberName } from "@/lib/team";
+import { EVERYONE, MEMBER_NAMES, expandAssignee, isAssigneeChoice } from "@/lib/team";
 import type { DraftTask } from "@/lib/types";
 import { ErrorNote } from "@/components/ui";
 
@@ -36,10 +36,19 @@ export function TaskPreview({ initial, source }: { initial: DraftTask[]; source:
   const update = (i: number, patch: Partial<DraftTask>) =>
     setItems((list) => list.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
 
+  // "Everyone" becomes 4 separate tasks, one per teammate, so each can be checked off alone.
+  const rows = items
+    .filter((t) => t.title.trim())
+    .flatMap((t) =>
+      expandAssignee(t.assignee).map((assignee) => ({
+        title: t.title.trim().slice(0, 300),
+        assignee,
+        due_date: t.due_date || null,
+        source,
+      })),
+    );
+
   const save = async () => {
-    const rows = items
-      .filter((t) => t.title.trim())
-      .map((t) => ({ title: t.title.trim().slice(0, 300), assignee: t.assignee, due_date: t.due_date || null, source }));
     if (!rows.length) return;
     setSaving(true);
     setError(null);
@@ -76,10 +85,11 @@ export function TaskPreview({ initial, source }: { initial: DraftTask[]; source:
             <div className="mt-2 flex flex-wrap gap-2">
               <select
                 value={t.assignee ?? ""}
-                onChange={(e) => update(i, { assignee: isMemberName(e.target.value) ? e.target.value : null })}
+                onChange={(e) => update(i, { assignee: isAssigneeChoice(e.target.value) ? e.target.value : null })}
                 aria-label="Who does it?"
                 className="min-h-11 rounded-lg border border-line bg-card px-2"
               >
+                <option value={EVERYONE}>Everyone</option>
                 <option value="">Anyone</option>
                 {MEMBER_NAMES.map((n) => (
                   <option key={n} value={n}>
@@ -105,7 +115,7 @@ export function TaskPreview({ initial, source }: { initial: DraftTask[]; source:
         className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-tasks px-4 font-bold text-white hover:opacity-90 disabled:opacity-50"
       >
         <Plus size={18} aria-hidden />
-        {saving ? "Adding…" : `Add ${items.length} ${items.length === 1 ? "task" : "tasks"} to the Action Board`}
+        {saving ? "Adding…" : `Add ${rows.length} ${rows.length === 1 ? "task" : "tasks"} to the Action Board`}
       </button>
     </div>
   );
