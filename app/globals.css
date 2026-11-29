@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+@theme {
+  /* Paper and ink — never pure black on pure white */
+  --color-paper: #faf8f5;
+  --color-card: #ffffff;
+  --color-line: #e6e1d6;
+  --color-line-strong: #cfc8b8;
+  --color-ink: #1f2933;
+  --color-ink-soft: #4b5563;
+
+  /* Semantic colors: each part of the app has its own */
+  --color-chat-soft: #eef2ff;
+  --color-chat: #4338ca;
+  --color-files-soft: #fef3c7;
+  --color-files: #b45309;
+  --color-tasks-soft: #ecfdf5;
+  --color-tasks: #047857;
+  --color-video-soft: #fff1f2;
+  --color-video: #be123c;
+  --color-ai-soft: #f5f3ff;
+  --color-ai: #6d28d9;
+
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  line-height: 1.6;
+  font-size: 1.0625rem;
+  letter-spacing: 0.01em;
+  word-spacing: 0.04em;
+}
+
+/* Comfortable reading width for text blocks */
+.readable {
+  max-width: 65ch;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-chat);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+::selection {
+  background: var(--color-files-soft);
+}
+
+button:not(:disabled),
+[role="button"],
+summary {
+  cursor: pointer;
+}
+
+/* ---------- Focus mode: strip extra visual chrome ---------- */
+[data-focus="on"] .calm-hide {
+  display: none !important;
+}
+[data-focus="on"] .calm-flat {
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+[data-focus="on"] .calm-plain {
+  background-color: var(--color-card) !important;
+}
+[data-focus="on"] *,
+[data-focus="on"] *::before,
+[data-focus="on"] *::after {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

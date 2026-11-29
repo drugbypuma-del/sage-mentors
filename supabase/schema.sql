@@ -1,0 +1,245 @@
+-- ============================================================================
+-- Sage Mentors — database schema
+-- Paste this whole file into Supabase → SQL Editor → Run.
+-- It is safe to run again: it only creates what is missing and resets policies.
+-- ============================================================================
+
+create extension if not exists pgcrypto;
+
+-- ----------------------------------------------------------------------------
+-- Who is allowed in. Keep this list in sync with lib/team.ts.
+-- ----------------------------------------------------------------------------
+create or replace function public.is_team_member()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(
+    lower(auth.jwt() ->> 'email') = any (array[
+      'dario.scacciati@gmail.com',
+      'endre.ferenc.voros@gmail.com',
+      'toddhollowbist@gmail.com',
+      'joleenhb@gmail.com'
+    ]),
+    false
+  );
+$$;
+
+-- Only Dario can use the Chief of Staff space.
+create or replace function public.is_chief()
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select coalesce(lower(auth.jwt() ->> 'email') = 'dario.scacciati@gmail.com', false);
+$$;
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- Tables
+-- ----------------------------------------------------------------------------
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users (id) on delete cascade,
+  email        text not null unique,
+  full_name    text,
+  avatar_url   text,
+  last_read_at timestamptz not null default now(),   -- for "new messages" counts
+  created_at   timestamptz not null default now()
+);
+
+create table if not exists public.messages (
+  id           uuid primary key default gen_random_uuid(),
+  channel      text not null check (channel in ('general', 'curriculum', 'operations', 'wins')),
+  parent_id    uuid references public.messages (id) on delete cascade,  -- set = reply in a thread
+  user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  author_email text not null default lower(auth.jwt() ->> 'email'),
+  body         text not null check (char_length(body) between 1 and 4000),
+  created_at   timestamptz not null default now()
+);
+create index if not exists messages_channel_created_idx on public.messages (channel, created_at desc);
+create index if not exists messages_parent_idx on public.messages (parent_id);
+
+create table if not exists public.tasks (
+  id           uuid primary key default gen_random_uuid(),
+  title        text not null check (char_length(title) between 1 and 300),
+  notes        text,
+  assignee     text check (assignee in ('Dario', 'Endre', 'Todd', 'Joleen')),
+  status       text not null default 'todo' check (status in ('todo', 'doing', 'done')),
+  due_date     date,
+  source       text not null default 'manual' check (source in ('manual', 'meeting', 'ai', 'chief')),
+  created_by   uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  completed_at timestamptz
+);
+create index if not exists tasks_status_idx on public.tasks (status, due_date);
+
+create table if not exists public.pinned_files (
+  id            uuid primary key default gen_random_uuid(),
+  label         text not null check (char_length(label) between 1 and 200),
+  url           text not null check (url ~* '^https?://'),
+  kind          text not null default 'link' check (kind in ('doc', 'sheet', 'slides', 'folder', 'pdf', 'link')),
+  approved      boolean not null default false,
+  drive_file_id text,
+  created_by    uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at    timestamptz not null default now()
+);
+
+create table if not exists public.meeting_notes (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null default 'Team meeting',
+  body       text not null default '',
+  created_by uuid default auth.uid() references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- Chief of Staff (Dario only) ------------------------------------------------
+create table if not exists public.cos_priorities (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  day        date not null default current_date,
+  slot       smallint not null check (slot between 1 and 3),   -- hard limit: 3 per day
+  title      text not null default '',
+  done       boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, day, slot)
+);
+
+create table if not exists public.cos_notes (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind       text not null check (kind in ('brain_dump', 'organized', 'checkin')),
+  partner    text check (partner is null or partner in ('Endre', 'Todd', 'Joleen')),
+  status     text check (status is null or status in ('on_track', 'needs_help', 'waiting')),
+  body       text not null default '',
+  next_step  text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists cos_notes_kind_idx on public.cos_notes (user_id, kind, created_at desc);
+
+-- updated_at triggers
+drop trigger if exists tasks_updated_at on public.tasks;
+create trigger tasks_updated_at before update on public.tasks
+  for each row execute function public.set_updated_at();
+drop trigger if exists meeting_notes_updated_at on public.meeting_notes;
+create trigger meeting_notes_updated_at before update on public.meeting_notes
+  for each row execute function public.set_updated_at();
+drop trigger if exists cos_priorities_updated_at on public.cos_priorities;
+create trigger cos_priorities_updated_at before update on public.cos_priorities
+  for each row execute function public.set_updated_at();
+drop trigger if exists cos_notes_updated_at on public.cos_notes;
+create trigger cos_notes_updated_at before update on public.cos_notes
+  for each row execute function public.set_updated_at();
+
+-- ----------------------------------------------------------------------------
+-- Row-Level Security
+-- ----------------------------------------------------------------------------
+alter table public.profiles       enable row level security;
+alter table public.messages       enable row level security;
+alter table public.tasks          enable row level security;
+alter table public.pinned_files   enable row level security;
+alter table public.meeting_notes  enable row level security;
+alter table public.cos_priorities enable row level security;
+alter table public.cos_notes      enable row level security;
+
+-- Nobody signed out sees anything.
+revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
+  public.meeting_notes, public.cos_priorities, public.cos_notes from anon;
+grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
+  public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes to authenticated;
+
+-- profiles: team can see each other; you can only write your own row.
+drop policy if exists "team reads profiles" on public.profiles;
+create policy "team reads profiles" on public.profiles
+  for select to authenticated using (public.is_team_member());
+drop policy if exists "member creates own profile" on public.profiles;
+create policy "member creates own profile" on public.profiles
+  for insert to authenticated with check (public.is_team_member() and id = auth.uid());
+drop policy if exists "member updates own profile" on public.profiles;
+create policy "member updates own profile" on public.profiles
+  for update to authenticated
+  using (public.is_team_member() and id = auth.uid())
+  with check (public.is_team_member() and id = auth.uid());
+
+-- messages: team reads all; you post as yourself; you edit/delete only your own.
+drop policy if exists "team reads messages" on public.messages;
+create policy "team reads messages" on public.messages
+  for select to authenticated using (public.is_team_member());
+drop policy if exists "member posts as self" on public.messages;
+create policy "member posts as self" on public.messages
+  for insert to authenticated
+  with check (
+    public.is_team_member()
+    and user_id = auth.uid()
+    and author_email = lower(auth.jwt() ->> 'email')
+  );
+drop policy if exists "member edits own messages" on public.messages;
+create policy "member edits own messages" on public.messages
+  for update to authenticated
+  using (public.is_team_member() and user_id = auth.uid())
+  with check (public.is_team_member() and user_id = auth.uid());
+drop policy if exists "member deletes own messages" on public.messages;
+create policy "member deletes own messages" on public.messages
+  for delete to authenticated using (public.is_team_member() and user_id = auth.uid());
+
+-- tasks, pinned_files, meeting_notes: shared by the whole team.
+drop policy if exists "team manages tasks" on public.tasks;
+create policy "team manages tasks" on public.tasks
+  for all to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+drop policy if exists "team manages pinned files" on public.pinned_files;
+create policy "team manages pinned files" on public.pinned_files
+  for all to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+drop policy if exists "team manages meeting notes" on public.meeting_notes;
+create policy "team manages meeting notes" on public.meeting_notes
+  for all to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+-- Chief of Staff: only Dario, and only his own rows.
+drop policy if exists "chief owns priorities" on public.cos_priorities;
+create policy "chief owns priorities" on public.cos_priorities
+  for all to authenticated
+  using (public.is_chief() and user_id = auth.uid())
+  with check (public.is_chief() and user_id = auth.uid());
+
+drop policy if exists "chief owns notes" on public.cos_notes;
+create policy "chief owns notes" on public.cos_notes
+  for all to authenticated
+  using (public.is_chief() and user_id = auth.uid())
+  with check (public.is_chief() and user_id = auth.uid());
+
+-- ----------------------------------------------------------------------------
+-- Realtime: live updates for team tables (never the Chief of Staff tables).
+-- ----------------------------------------------------------------------------
+do $$
+declare
+  t text;
+begin
+  if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    create publication supabase_realtime;
+  end if;
+  foreach t in array array['messages', 'tasks', 'pinned_files', 'meeting_notes'] loop
+    if not exists (
+      select 1 from pg_publication_tables
+      where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t
+    ) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end;
+$$;
