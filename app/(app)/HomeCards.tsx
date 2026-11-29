@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Bot, Check,FolderOpen, ListChecks, MessageCircle, Sparkles, Video, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video, type LucideIcon } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
@@ -80,15 +80,16 @@ export function HomeCards() {
   const c = counts;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8 md:space-y-10">
+      <div className="space-y-4 md:space-y-6">
       <div>
-        <h1 className="text-3xl font-bold sm:text-4xl">
+        <h1 className="text-2xl font-bold sm:text-4xl">
           {hello}, {me.name}.
         </h1>
-        <p className="mt-1 text-lg text-ink-soft">Pick a card to get started.</p>
+        <p className="mt-0.5 text-ink-soft sm:mt-1 sm:text-lg">Pick a card to get started.</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4">
         <HomeCard
           href="/chat"
           tone="chat"
@@ -139,6 +140,7 @@ export function HomeCards() {
           line="Brainstorm, research, or draft with Claude, GPT, Gemini & Grok."
           badge="All models ready"
         />
+      </div>
       </div>
 
       <section aria-labelledby="for-you" className="readable">
@@ -196,21 +198,21 @@ function HomeCard({
   highlight?: boolean;
 }) {
   const t = TONES[tone];
-  const className = `calm-flat group flex min-h-48 flex-col rounded-3xl border-2 border-line bg-card p-6 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${t.hover} active:translate-y-0`;
+  const className = `calm-flat group flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3.5 text-left sm:rounded-3xl sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${t.hover} active:translate-y-0`;
 
   const inner = (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`calm-plain flex h-16 w-16 items-center justify-center rounded-2xl ${t.soft} ${t.ink}`}>
-          <Icon size={32} aria-hidden />
+      <div className="flex items-start justify-between gap-2">
+        <span className={`calm-plain flex h-10 w-10 items-center justify-center rounded-xl sm:h-14 sm:w-14 sm:rounded-2xl ${t.soft} ${t.ink}`}>
+          <Icon className="h-5 w-5 sm:h-7 sm:w-7" aria-hidden />
         </span>
-        <ArrowRight className="calm-hide text-ink-soft transition group-hover:translate-x-1" aria-hidden />
+        <ArrowRight className="calm-hide hidden text-ink-soft sm:block transition group-hover:translate-x-1" aria-hidden />
       </div>
-      <h2 className="mt-5 text-2xl font-bold">{title}</h2>
-      <p className="mt-1 text-ink-soft">{line}</p>
-      <div className="mt-auto pt-4">
+      <h2 className="mt-2.5 text-base leading-snug font-bold sm:mt-4 sm:text-2xl">{title}</h2>
+      <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-ink-soft sm:mt-1 sm:text-base sm:leading-normal">{line}</p>
+      <div className="mt-auto pt-2.5 sm:pt-4">
         <span
-          className={`inline-block rounded-full px-3 py-1 text-sm font-bold ${
+          className={`inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-bold sm:px-3 sm:py-1 sm:text-sm ${
             highlight ? `${t.solid} text-white` : `${t.soft} ${t.ink}`
           }`}
         >
