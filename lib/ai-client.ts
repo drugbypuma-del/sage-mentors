@@ -1,13 +1,15 @@
 import type { ChannelId } from "./channels";
 import type { DraftTask, OrganizedDump } from "./types";
+import type { AIModelId, ChatTurn } from "./ai-models";
 
 type AIRequest =
   | { mode: "summarize"; channel: ChannelId }
   | { mode: "tasks"; input: string }
   | { mode: "draft"; input: string; kind: "parent" | "curriculum" | "other" }
-  | { mode: "organize"; input: string };
+  | { mode: "organize"; input: string }
+  | { mode: "chat"; messages: ChatTurn[]; model: AIModelId };
 
-type AIResponse = { text?: string; tasks?: DraftTask[]; organized?: OrganizedDump };
+type AIResponse = { text?: string; model?: string; tasks?: DraftTask[]; organized?: OrganizedDump };
 
 export async function askAI(body: AIRequest): Promise<AIResponse> {
   let res: Response;

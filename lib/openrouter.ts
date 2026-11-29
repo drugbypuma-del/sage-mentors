@@ -2,9 +2,17 @@ import "server-only";
 
 export class AIError extends Error {}
 
-export async function chat(system: string, user: string, opts: { maxTokens?: number } = {}): Promise<string> {
+type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+
+/** Calls OpenRouter with a full message list. Returns the reply and the model that actually answered. */
+export async function chatMessages(
+  messages: ChatMessage[],
+  opts: { model?: string; maxTokens?: number } = {},
+): Promise<{ text: string; model: string }> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new AIError("The AI key is missing. Add OPENROUTER_API_KEY to .env.local.");
+
+  const model = opts.model || process.env.OPENROUTER_MODEL || "openrouter/auto";
 
   let res: Response;
   try {
@@ -17,11 +25,8 @@ export async function chat(system: string, user: string, opts: { maxTokens?: num
         "X-Title": "Sage Mentors",
       },
       body: JSON.stringify({
-        model: process.env.OPENROUTER_MODEL || "openrouter/auto",
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
+        model,
+        messages,
         temperature: 0.3,
         max_tokens: opts.maxTokens ?? 1200,
       }),
@@ -33,16 +38,34 @@ export async function chat(system: string, user: string, opts: { maxTokens?: num
 
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
-    console.error("OpenRouter error", res.status, detail.slice(0, 500));
+    console.error("OpenRouter error", res.status, model, detail.slice(0, 500));
     if (res.status === 401) throw new AIError("The AI key was not accepted. Check OPENROUTER_API_KEY.");
     if (res.status === 402) throw new AIError("The AI account is out of credits. Add credits on OpenRouter.");
+    if (res.status === 400 || res.status === 404) {
+      throw new AIError("That AI model isn't available right now. Pick another model and try again.");
+    }
     throw new AIError("Sage AI is busy right now. Please try again in a minute.");
   }
 
-  const data = (await res.json().catch(() => null)) as { choices?: { message?: { content?: unknown } }[] } | null;
+  const data = (await res.json().catch(() => null)) as {
+    model?: unknown;
+    choices?: { message?: { content?: unknown } }[];
+  } | null;
   const text = data?.choices?.[0]?.message?.content;
   if (typeof text !== "string" || !text.trim()) throw new AIError("Sage AI came back empty. Please try again.");
-  return text.trim();
+  return { text: text.trim(), model: typeof data?.model === "string" ? data.model : model };
+}
+
+/** One-shot helper: a system prompt plus one user message. */
+export async function chat(system: string, user: string, opts: { maxTokens?: number } = {}): Promise<string> {
+  const { text } = await chatMessages(
+    [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    opts,
+  );
+  return text;
 }
 
 /** Pulls the first JSON object out of a model reply (handles ```json fences). */

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
-import { AIError, chat, extractJson } from "@/lib/openrouter";
+import { AIError, chat, chatMessages, extractJson } from "@/lib/openrouter";
+import { DEFAULT_MODEL, isAIModelId, type ChatTurn } from "@/lib/ai-models";
 import { CHANNELS, isChannel } from "@/lib/channels";
 import { MEMBER_NAMES, isAssigneeChoice, isChiefEmail, isPartnerName, nameForEmail } from "@/lib/team";
 import type { DraftTask, Message, OrganizedDump } from "@/lib/types";
@@ -143,6 +144,42 @@ Reply with ONLY a JSON object, no other words:
           parking_lot: strings(parsed.parking_lot),
         };
         return NextResponse.json({ organized });
+      }
+
+      case "chat": {
+        // Open-ended, multi-turn chat for the Ask AI workspace.
+        if (body.model !== undefined && !isAIModelId(body.model)) return bad("Pick a model from the list.");
+        const model = isAIModelId(body.model) ? body.model : DEFAULT_MODEL;
+        const turns = (Array.isArray(body.messages) ? body.messages : [])
+          .map((m) => m as Record<string, unknown>)
+          .filter(
+            (m): m is ChatTurn & Record<string, unknown> =>
+              (m?.role === "user" || m?.role === "assistant") && typeof m.content === "string" && !!m.content.trim(),
+          )
+          .slice(-20)
+          .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_INPUT) }));
+        if (turns.length === 0 || turns[turns.length - 1].role !== "user") return bad("Type a question first.");
+
+        // Keep the whole conversation under a sensible size, dropping the oldest turns first.
+        let total = 0;
+        const kept: ChatTurn[] = [];
+        for (let i = turns.length - 1; i >= 0; i--) {
+          total += turns[i].content.length;
+          if (total > 40_000 && kept.length > 0) break;
+          kept.unshift(turns[i]);
+        }
+
+        const result = await chatMessages(
+          [
+            {
+              role: "system",
+              content: `${ABOUT} You are a helpful thinking partner for the team: brainstorming, research, and drafting plans. Be clear, practical, and well organized. Use short paragraphs, "- " bullets, and **bold** headings when they help. Prefer plain English.`,
+            },
+            ...kept,
+          ],
+          { model, maxTokens: 2000 },
+        );
+        return NextResponse.json({ text: result.text, model: result.model });
       }
 
       default:

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video, type LucideIcon } from "lucide-react";
+import { ArrowRight, Bot, Check,FolderOpen, ListChecks, MessageCircle, Sparkles, Video, type LucideIcon } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
@@ -130,6 +130,14 @@ export function HomeCards() {
           title="Sage AI Helper"
           line="Sum up chats, sort notes, or help you write."
           badge="Ready to help"
+        />
+        <HomeCard
+          href="/ask"
+          tone="ai"
+          icon={Bot}
+          title="Ask AI"
+          line="Brainstorm, research, or draft with Claude, GPT, Gemini & Grok."
+          badge="All models ready"
         />
       </div>
 
