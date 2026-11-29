@@ -33,7 +33,8 @@ export function BrainDump({
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(true);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  const [organized, setOrganized] = useState<{ data: OrganizedDump; at: string } | null>(null);
+  const [organized, setOrganized] = useState<{ data: OrganizedDump; at: string; by: string | null } | null>(null);
+  const [lastEdit, setLastEdit] = useState<{ by: string | null; at: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [used, setUsed] = useState<Set<string>>(new Set());
@@ -50,10 +51,11 @@ export function BrainDump({
       if (d) {
         idRef.current = d.id;
         setText(d.body);
+        setLastEdit({ by: d.updated_by_name ?? d.author_name, at: d.updated_at });
       }
       const o = org.data as CosNote | null;
       const parsed = o ? parseOrganized(o.body) : null;
-      if (o && parsed) setOrganized({ data: parsed, at: o.created_at });
+      if (o && parsed) setOrganized({ data: parsed, at: o.created_at, by: o.author_name });
       setLoading(false);
     });
   }, [sb]);
@@ -61,16 +63,23 @@ export function BrainDump({
   const persist = useCallback(
     async (body: string) => {
       setSaved("saving");
+      let failed = false;
       if (idRef.current) {
-        const { error } = await sb.from("cos_notes").update({ body }).eq("id", idRef.current);
-        setSaved(error ? "error" : "saved");
+        const { error } = await sb.from("cos_notes").update({ body, updated_by_name: me.name }).eq("id", idRef.current);
+        failed = !!error;
       } else {
-        const { data, error } = await sb.from("cos_notes").insert({ user_id: me.id, kind: "brain_dump", body }).select().single();
+        const { data, error } = await sb
+          .from("cos_notes")
+          .insert({ kind: "brain_dump", body, author_name: me.name, updated_by_name: me.name })
+          .select()
+          .single();
         if (!error && data) idRef.current = (data as CosNote).id;
-        setSaved(error ? "error" : "saved");
+        failed = !!error;
       }
+      setSaved(failed ? "error" : "saved");
+      if (!failed) setLastEdit({ by: me.name, at: new Date().toISOString() });
     },
-    [sb, me.id],
+    [sb, me.name],
   );
 
   useEffect(
@@ -94,9 +103,11 @@ export function BrainDump({
       const r = await askAI({ mode: "organize", input: text });
       if (!r.organized) throw new Error("Sage could not sort that. Please try again.");
       const at = new Date().toISOString();
-      setOrganized({ data: r.organized, at });
+      setOrganized({ data: r.organized, at, by: me.name });
       setUsed(new Set());
-      await sb.from("cos_notes").insert({ user_id: me.id, kind: "organized", body: JSON.stringify(r.organized) });
+      await sb
+        .from("cos_notes")
+        .insert({ kind: "organized", body: JSON.stringify(r.organized), author_name: me.name, updated_by_name: me.name });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -151,7 +162,13 @@ export function BrainDump({
             className="w-full resize-y rounded-xl border border-line bg-paper p-3 focus:border-ai focus:outline-none"
           />
           <p className={`text-sm ${saved === "error" ? "font-bold text-video" : "text-ink-soft"}`} aria-live="polite">
-            {saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : saved === "error" ? "Not saved — check connection" : "Saves as you type"}
+            {saved === "saving"
+              ? "Saving…"
+              : saved === "error"
+                ? "Not saved — check connection"
+                : lastEdit
+                  ? `Saved · Updated by ${lastEdit.by ?? "Dario"} · ${timeAgo(lastEdit.at)}`
+                  : "Saves as you type"}
           </p>
 
           <button
@@ -174,7 +191,9 @@ export function BrainDump({
 
           {organized && (
             <div className="mt-5 space-y-5">
-              <p className="text-sm text-ink-soft">Sorted {timeAgo(organized.at)}</p>
+              <p className="text-sm text-ink-soft">
+                Sorted by {organized.by ?? "Dario"} · {timeAgo(organized.at)}
+              </p>
 
               <Group icon={ListChecks} title="Action items" tone="text-tasks" empty="No action items.">
                 {organized.data.action_items.map((item, i) => (

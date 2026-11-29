@@ -78,8 +78,7 @@ export function Header() {
           </div>
         </div>
 
-        {me.isChief && (
-          <nav
+        <nav
             aria-label="Workspace"
             className="order-last flex w-full justify-center sm:order-none sm:mx-auto sm:w-auto"
           >
@@ -104,7 +103,6 @@ export function Header() {
               </Link>
             </div>
           </nav>
-        )}
       </div>
     </header>
   );

@@ -26,7 +26,7 @@ as $$
   );
 $$;
 
--- Only Dario can use the Chief of Staff space.
+-- Dario (the Chief of Staff). The Chief of Staff space itself is shared with all 4 partners.
 create or replace function public.is_chief()
 returns boolean
 language sql
@@ -106,7 +106,7 @@ create table if not exists public.meeting_notes (
   updated_at timestamptz not null default now()
 );
 
--- Chief of Staff (Dario only) ------------------------------------------------
+-- Chief of Staff (managed by Dario, shared with all 4 partners) --------------
 create table if not exists public.cos_priorities (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
@@ -116,7 +116,8 @@ create table if not exists public.cos_priorities (
   done       boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
-  unique (user_id, day, slot)
+  updated_by_name text,                                        -- who last changed it
+  unique (day, slot)                                           -- one shared Top 3 per day
 );
 
 create table if not exists public.cos_notes (
@@ -131,6 +132,20 @@ create table if not exists public.cos_notes (
   updated_at timestamptz not null default now()
 );
 create index if not exists cos_notes_kind_idx on public.cos_notes (user_id, kind, created_at desc);
+
+-- Upgrade older installs: who-did-what columns, and one shared Top 3 per day.
+alter table public.cos_priorities add column if not exists updated_by_name text;
+alter table public.cos_notes      add column if not exists author_name     text;
+alter table public.cos_notes      add column if not exists updated_by_name text;
+alter table public.cos_priorities drop constraint if exists cos_priorities_user_id_day_slot_key;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'cos_priorities_day_slot_key') then
+    alter table public.cos_priorities add constraint cos_priorities_day_slot_key unique (day, slot);
+  end if;
+end;
+$$;
+create index if not exists cos_notes_kind_created_idx on public.cos_notes (kind, created_at desc);
 
 -- Ask AI research threads ------------------------------------------------------
 -- 'personal' threads are visible only to their creator; 'team' threads to all 4.
@@ -241,18 +256,21 @@ drop policy if exists "team manages meeting notes" on public.meeting_notes;
 create policy "team manages meeting notes" on public.meeting_notes
   for all to authenticated using (public.is_team_member()) with check (public.is_team_member());
 
--- Chief of Staff: only Dario, and only his own rows.
+-- Chief of Staff: Dario manages it, but all 4 partners can read and step in to
+-- add or update items (business continuity). Rows record who wrote or changed them.
 drop policy if exists "chief owns priorities" on public.cos_priorities;
-create policy "chief owns priorities" on public.cos_priorities
+drop policy if exists "team shares chief of staff priorities" on public.cos_priorities;
+create policy "team shares chief of staff priorities" on public.cos_priorities
   for all to authenticated
-  using (public.is_chief() and user_id = auth.uid())
-  with check (public.is_chief() and user_id = auth.uid());
+  using (public.is_team_member())
+  with check (public.is_team_member());
 
 drop policy if exists "chief owns notes" on public.cos_notes;
-create policy "chief owns notes" on public.cos_notes
+drop policy if exists "team shares chief of staff notes" on public.cos_notes;
+create policy "team shares chief of staff notes" on public.cos_notes
   for all to authenticated
-  using (public.is_chief() and user_id = auth.uid())
-  with check (public.is_chief() and user_id = auth.uid());
+  using (public.is_team_member())
+  with check (public.is_team_member());
 
 -- Ask AI threads: shared threads for the team, personal threads for their creator only.
 drop policy if exists "see shared or own ai threads" on public.ai_threads;
@@ -294,7 +312,7 @@ create policy "delete messages in own ai threads" on public.ai_messages
   );
 
 -- ----------------------------------------------------------------------------
--- Realtime: live updates for team tables (never the Chief of Staff tables).
+-- Realtime: live updates for team tables.
 -- ----------------------------------------------------------------------------
 do $$
 declare

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Briefcase, Lock } from "lucide-react";
+import { Briefcase, Users } from "lucide-react";
 import type { PartnerName } from "@/lib/team";
 import { PageTitle } from "@/components/ui";
 import { TopThree, useTopThree } from "./TopThree";
@@ -20,9 +20,9 @@ export function ChiefOfStaff() {
 
   return (
     <>
-      <PageTitle icon={Briefcase} tone="ai" title="Chief of Staff" line="Your private space. Three things today. Everything else can wait.">
-        <span className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-card px-3 text-sm font-bold text-ink-soft">
-          <Lock size={16} aria-hidden /> Only you can see this
+      <PageTitle icon={Briefcase} tone="ai" title="Chief of Staff" line="Three things today. Everything else can wait.">
+        <span className="flex min-h-11 items-center gap-2 rounded-xl border border-ai bg-ai-soft px-3 text-sm font-bold text-ai">
+          <Users size={16} aria-hidden /> Managed by Dario · Shared with all partners for continuity
         </span>
       </PageTitle>
 

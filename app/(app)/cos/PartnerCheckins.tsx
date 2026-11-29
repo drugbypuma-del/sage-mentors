@@ -101,7 +101,15 @@ function PartnerCard({
     setError(null);
     const { data, error } = await getSupabase()
       .from("cos_notes")
-      .insert({ user_id: me.id, kind: "checkin", partner, status, body: body.trim(), next_step: nextStep.trim() || null })
+      .insert({
+        kind: "checkin",
+        partner,
+        status,
+        body: body.trim(),
+        next_step: nextStep.trim() || null,
+        author_name: me.name,
+        updated_by_name: me.name,
+      })
       .select()
       .single();
     setSaving(false);
@@ -120,7 +128,9 @@ function PartnerCard({
         <Avatar name={partner} />
         <div>
           <h3 className="text-lg font-bold">{partner}</h3>
-          <p className="text-sm text-ink-soft">{latest ? `Last check-in ${timeAgo(latest.created_at)}` : "No check-ins yet"}</p>
+          <p className="text-sm text-ink-soft">{latest
+              ? `Last check-in ${timeAgo(latest.created_at)} · by ${latest.author_name ?? "Dario"}`
+              : "No check-ins yet"}</p>
         </div>
       </div>
 
@@ -188,7 +198,7 @@ function PartnerCard({
             {history.slice(1, 6).map((h) => (
               <li key={h.id} className="rounded-lg border border-line bg-card p-2 text-sm">
                 <p className="font-bold text-ink-soft">
-                  {timeAgo(h.created_at)}
+                  {timeAgo(h.created_at)} · by {h.author_name ?? "Dario"}
                   {h.status && ` · ${STATUSES.find((s) => s.id === h.status)?.label}`}
                 </p>
                 {h.body && <p className="whitespace-pre-wrap">{h.body}</p>}

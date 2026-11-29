@@ -3,7 +3,7 @@ import { getTeamUser } from "@/lib/supabase/server";
 import { AIError, chat, chatMessages, extractJson } from "@/lib/openrouter";
 import { DEFAULT_MODEL, isAIModelId, type ChatTurn } from "@/lib/ai-models";
 import { CHANNELS, isChannel } from "@/lib/channels";
-import { MEMBER_NAMES, isAssigneeChoice, isChiefEmail, isPartnerName, nameForEmail } from "@/lib/team";
+import { MEMBER_NAMES, isAssigneeChoice, isPartnerName, nameForEmail } from "@/lib/team";
 import type { DraftTask, Message, OrganizedDump } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 
@@ -116,7 +116,6 @@ Rules: only set a person's name as assignee if the notes clearly name that perso
       }
 
       case "organize": {
-        if (!isChiefEmail(user.email)) return bad("This tool is not available.", 403);
         const input = clip(body.input);
         if (!input) return bad("Write a few thoughts first.");
         const raw = await chat(

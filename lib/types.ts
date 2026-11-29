@@ -56,6 +56,8 @@ export interface CosPriority {
   slot: 1 | 2 | 3;
   title: string;
   done: boolean;
+  updated_by_name: string | null;
+  updated_at: string;
 }
 
 export interface CosNote {
@@ -66,6 +68,8 @@ export interface CosNote {
   status: CheckinStatus | null;
   body: string;
   next_step: string | null;
+  author_name: string | null;
+  updated_by_name: string | null;
   created_at: string;
   updated_at: string;
 }

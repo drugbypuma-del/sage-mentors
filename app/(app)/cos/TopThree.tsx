@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, CornerUpLeft, Target, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import type { CosPriority } from "@/lib/types";
-import { prettyDate, todayISO } from "@/lib/dates";
+import { prettyDate, timeAgo, todayISO } from "@/lib/dates";
 import { Card, ErrorNote, Spinner } from "@/components/ui";
 
 type Slot = 1 | 2 | 3;
@@ -14,17 +14,18 @@ const SLOTS: Slot[] = [1, 2, 3];
 interface SlotState {
   title: string;
   done: boolean;
+  by: string | null;
+  at: string | null;
 }
+
+const EMPTY: SlotState = { title: "", done: false, by: null, at: null };
 
 export function useTopThree() {
   const me = useMe();
   const sb = getSupabase();
   const [day, setDay] = useState<string | null>(null);
-  const [slots, setSlots] = useState<Record<Slot, SlotState>>({
-    1: { title: "", done: false },
-    2: { title: "", done: false },
-    3: { title: "", done: false },
-  });
+  const [slots, setSlots] = useState<Record<Slot, SlotState>>({ 1: EMPTY, 2: EMPTY, 3: EMPTY });
+  const saved = useRef<Record<Slot, string>>({ 1: "", 2: "", 3: "" });
   const [carry, setCarry] = useState<CosPriority[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,9 +44,11 @@ export function useTopThree() {
         .order("day", { ascending: false })
         .limit(3),
     ]).then(([todayRes, carryRes]) => {
-      if (todayRes.error) setError("Could not load your Top 3. Please refresh.");
-      const next: Record<Slot, SlotState> = { 1: { title: "", done: false }, 2: { title: "", done: false }, 3: { title: "", done: false } };
-      for (const p of (todayRes.data ?? []) as CosPriority[]) next[p.slot] = { title: p.title, done: p.done };
+      if (todayRes.error) setError("Could not load the Top 3. Please refresh.");
+      const next: Record<Slot, SlotState> = { 1: EMPTY, 2: EMPTY, 3: EMPTY };
+      for (const p of (todayRes.data ?? []) as CosPriority[])
+        next[p.slot] = { title: p.title, done: p.done, by: p.updated_by_name, at: p.updated_at };
+      for (const n of SLOTS) saved.current[n] = next[n].title;
       setSlots(next);
       const todayTitles = new Set(Object.values(next).map((s) => s.title.trim().toLowerCase()));
       setCarry(((carryRes.data ?? []) as CosPriority[]).filter((p) => !todayTitles.has(p.title.trim().toLowerCase())));
@@ -56,17 +59,23 @@ export function useTopThree() {
   const persist = useCallback(
     async (slot: Slot, value: SlotState) => {
       if (!day) return;
+      saved.current[slot] = value.title;
+      // One shared Top 3 per day: whoever edits a slot updates it (the original creator is kept).
       const { error } = await sb
         .from("cos_priorities")
-        .upsert({ user_id: me.id, day, slot, title: value.title, done: value.done }, { onConflict: "user_id,day,slot" });
+        .upsert({ day, slot, title: value.title, done: value.done, updated_by_name: me.name }, { onConflict: "day,slot" });
       setError(error ? "Could not save. Check your connection." : null);
+      if (!error) setSlots((s) => ({ ...s, [slot]: { ...s[slot], by: me.name, at: new Date().toISOString() } }));
     },
-    [sb, me.id, day],
+    [sb, me.name, day],
   );
 
   const setTitle = (slot: Slot, title: string) => setSlots((s) => ({ ...s, [slot]: { ...s[slot], title } }));
 
-  const commit = (slot: Slot) => void persist(slot, slots[slot]);
+  // Save on blur only when the text changed, so clicking in and out doesn't put your name on it.
+  const commit = (slot: Slot) => {
+    if (slots[slot].title !== saved.current[slot]) void persist(slot, slots[slot]);
+  };
 
   const toggleDone = (slot: Slot) => {
     const value = { ...slots[slot], done: !slots[slot].done };
@@ -75,7 +84,7 @@ export function useTopThree() {
   };
 
   const clear = (slot: Slot) => {
-    const value = { title: "", done: false };
+    const value = EMPTY;
     setSlots((s) => ({ ...s, [slot]: value }));
     void persist(slot, value);
   };
@@ -84,7 +93,7 @@ export function useTopThree() {
 
   const fillFirstEmpty = (title: string) => {
     if (!emptySlot) return false;
-    const value = { title: title.slice(0, 200), done: false };
+    const value = { ...EMPTY, title: title.slice(0, 200) };
     setSlots((s) => ({ ...s, [emptySlot]: value }));
     void persist(emptySlot, value);
     return true;
@@ -115,7 +124,7 @@ export function TopThree({ state }: { state: ReturnType<typeof useTopThree> }) {
       </div>
 
       {loading ? (
-        <Spinner label="Loading your Top 3…" />
+        <Spinner label="Loading the Top 3…" />
       ) : (
         <>
           <ol className="grid gap-3 md:grid-cols-3">
@@ -158,6 +167,12 @@ export function TopThree({ state }: { state: ReturnType<typeof useTopThree> }) {
                         s.done ? "text-ink-soft line-through" : ""
                       }`}
                     />
+                    {s.title.trim() && s.by && (
+                      <p className="px-1 text-xs text-ink-soft">
+                        Updated by {s.by}
+                        {s.at && ` · ${timeAgo(s.at)}`}
+                      </p>
+                    )}
                   </div>
                   {s.title && (
                     <button

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { isAllowedEmail, isChiefEmail } from "@/lib/team";
+import { isAllowedEmail } from "@/lib/team";
 
 const PUBLIC_PATHS = ["/login", "/auth", "/invite-only"];
 
@@ -12,8 +12,8 @@ function matches(path: string, prefixes: string[]) {
  * Runs before every page and API call:
  * 1. keeps the Supabase session cookie fresh,
  * 2. sends signed-out people to /login,
- * 3. blocks anyone not on the 4-person team list,
- * 4. hides Chief of Staff from everyone but Dario.
+ * 3. blocks anyone not on the 4-person team list.
+ * Chief of Staff is open to all 4 partners for continuity (Dario manages it).
  */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -64,8 +64,6 @@ export async function proxy(request: NextRequest) {
   }
 
   if (path === "/login" || path === "/invite-only") return redirectTo("/");
-
-  if (matches(path, ["/cos"]) && !isChiefEmail(user.email)) return redirectTo("/");
 
   return response;
 }
