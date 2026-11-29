@@ -123,7 +123,7 @@ create table if not exists public.cos_priorities (
 create table if not exists public.cos_notes (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
-  kind       text not null check (kind in ('brain_dump', 'organized', 'checkin')),
+  kind       text not null check (kind in ('brain_dump', 'organized', 'checkin', 'pulse')),
   partner    text check (partner is null or partner in ('Endre', 'Todd', 'Joleen')),
   status     text check (status is null or status in ('on_track', 'needs_help', 'waiting')),
   body       text not null default '',
@@ -146,6 +146,23 @@ begin
 end;
 $$;
 create index if not exists cos_notes_kind_created_idx on public.cos_notes (kind, created_at desc);
+
+-- Allow the AI "Daily Pulse" summaries to be saved alongside other Chief of Staff notes.
+alter table public.cos_notes drop constraint if exists cos_notes_kind_check;
+alter table public.cos_notes add constraint cos_notes_kind_check
+  check (kind in ('brain_dump', 'organized', 'checkin', 'pulse'));
+
+-- Decision Log: locked company decisions. Anyone on the team can log one; entries
+-- are never edited (only the person who logged one can remove it, e.g. a typo).
+create table if not exists public.cos_decisions (
+  id              uuid primary key default gen_random_uuid(),
+  title           text not null check (char_length(title) between 1 and 300),
+  details         text,
+  decided_by_name text,
+  created_by      text not null default lower(auth.jwt() ->> 'email'),   -- logger's email
+  created_at      timestamptz not null default now()
+);
+create index if not exists cos_decisions_created_idx on public.cos_decisions (created_at desc);
 
 -- Ask AI research threads ------------------------------------------------------
 -- 'personal' threads are visible only to their creator; 'team' threads to all 4.
@@ -200,14 +217,18 @@ alter table public.cos_priorities enable row level security;
 alter table public.cos_notes      enable row level security;
 alter table public.ai_threads     enable row level security;
 alter table public.ai_messages    enable row level security;
+alter table public.cos_decisions  enable row level security;
 
 -- Nobody signed out sees anything.
 revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
   public.meeting_notes, public.cos_priorities, public.cos_notes,
-  public.ai_threads, public.ai_messages from anon;
+  public.ai_threads, public.ai_messages, public.cos_decisions from anon;
 grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
   public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes,
   public.ai_threads, public.ai_messages to authenticated;
+-- Decisions are locked once logged: no update grant.
+revoke update on public.cos_decisions from authenticated;
+grant select, insert, delete on public.cos_decisions to authenticated;
 
 -- profiles: team can see each other; you can only write your own row.
 drop policy if exists "team reads profiles" on public.profiles;
@@ -271,6 +292,19 @@ create policy "team shares chief of staff notes" on public.cos_notes
   for all to authenticated
   using (public.is_team_member())
   with check (public.is_team_member());
+
+-- Decision Log: the whole team reads and logs; only the logger can remove their own entry.
+drop policy if exists "team reads decisions" on public.cos_decisions;
+create policy "team reads decisions" on public.cos_decisions
+  for select to authenticated using (public.is_team_member());
+drop policy if exists "team logs decisions" on public.cos_decisions;
+create policy "team logs decisions" on public.cos_decisions
+  for insert to authenticated
+  with check (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+drop policy if exists "remove own decisions" on public.cos_decisions;
+create policy "remove own decisions" on public.cos_decisions
+  for delete to authenticated
+  using (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
 
 -- Ask AI threads: shared threads for the team, personal threads for their creator only.
 drop policy if exists "see shared or own ai threads" on public.ai_threads;

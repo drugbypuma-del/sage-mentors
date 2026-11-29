@@ -7,6 +7,7 @@ type AIRequest =
   | { mode: "tasks"; input: string }
   | { mode: "draft"; input: string; kind: "parent" | "curriculum" | "other" }
   | { mode: "organize"; input: string }
+  | { mode: "pulse" }
   | { mode: "chat"; messages: ChatTurn[]; model: AIModelId };
 
 type AIResponse = { text?: string; model?: string; tasks?: DraftTask[]; organized?: OrganizedDump };

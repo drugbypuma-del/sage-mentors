@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
-import { ArrowRight, Bot, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video, type LucideIcon } from "lucide-react";
+import { Bot, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
-import { TONES, type Tone } from "@/lib/tones";
+import { GridCard } from "@/components/GridCard";
 import { dueLabel, greeting } from "@/lib/dates";
 import type { Task } from "@/lib/types";
 
@@ -90,7 +89,7 @@ export function HomeCards() {
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4">
-        <HomeCard
+        <GridCard
           href="/chat"
           tone="chat"
           icon={MessageCircle}
@@ -99,7 +98,7 @@ export function HomeCards() {
           badge={c ? (c.unread > 0 ? `${c.unread} new ${c.unread === 1 ? "message" : "messages"}` : "All caught up") : null}
           highlight={!!c && c.unread > 0}
         />
-        <HomeCard
+        <GridCard
           href="/files"
           tone="files"
           icon={FolderOpen}
@@ -107,7 +106,7 @@ export function HomeCards() {
           line="Our Drive folder and the docs that matter most."
           badge={c ? `${c.pinned} pinned` : null}
         />
-        <HomeCard
+        <GridCard
           href="/tasks"
           tone="tasks"
           icon={ListChecks}
@@ -116,7 +115,7 @@ export function HomeCards() {
           badge={c ? `${c.open} open · ${c.mine} for you` : null}
           highlight={!!c && c.mine > 0}
         />
-        <HomeCard
+        <GridCard
           href="/video"
           tone="video"
           icon={Video}
@@ -124,7 +123,7 @@ export function HomeCards() {
           line="Jump into a call in one click. Take notes on the side."
           badge="Room is ready"
         />
-        <HomeCard
+        <GridCard
           onClick={() => ai.open()}
           tone="ai"
           icon={Sparkles}
@@ -132,7 +131,7 @@ export function HomeCards() {
           line="Sum up chats, sort notes, or help you write."
           badge="Ready to help"
         />
-        <HomeCard
+        <GridCard
           href="/ask"
           tone="ai"
           icon={Bot}
@@ -175,63 +174,5 @@ export function HomeCards() {
         )}
       </section>
     </div>
-  );
-}
-
-function HomeCard({
-  href,
-  onClick,
-  tone,
-  icon: Icon,
-  title,
-  line,
-  badge,
-  highlight = false,
-}: {
-  href?: string;
-  onClick?: () => void;
-  tone: Tone;
-  icon: LucideIcon;
-  title: string;
-  line: string;
-  badge: string | null;
-  highlight?: boolean;
-}) {
-  const t = TONES[tone];
-  const className = `calm-flat group flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3 text-left sm:rounded-3xl sm:p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${t.hover} active:translate-y-0`;
-
-  const inner = (
-    <>
-      <div className="flex items-start justify-between gap-2">
-        <span className={`calm-plain flex h-9 w-9 items-center justify-center rounded-xl sm:h-14 sm:w-14 sm:rounded-2xl ${t.soft} ${t.ink}`}>
-          <Icon className="h-5 w-5 sm:h-7 sm:w-7" aria-hidden />
-        </span>
-        <ArrowRight className="calm-hide hidden text-ink-soft sm:block transition group-hover:translate-x-1" aria-hidden />
-      </div>
-      <h2 className="mt-2 text-base leading-snug font-bold sm:mt-4 sm:text-2xl">{title}</h2>
-      <p className="mt-0.5 line-clamp-2 text-sm leading-snug text-ink-soft sm:mt-1 sm:text-base sm:leading-normal">{line}</p>
-      <div className="mt-auto pt-2 sm:pt-4">
-        <span
-          className={`inline-block max-w-full truncate rounded-full px-2.5 py-0.5 text-xs font-bold sm:px-3 sm:py-1 sm:text-sm ${
-            highlight ? `${t.solid} text-white` : `${t.soft} ${t.ink}`
-          }`}
-        >
-          {badge ?? "…"}
-        </span>
-      </div>
-    </>
-  );
-
-  if (href) {
-    return (
-      <Link href={href} className={className}>
-        {inner}
-      </Link>
-    );
-  }
-  return (
-    <button type="button" onClick={onClick} className={className}>
-      {inner}
-    </button>
   );
 }

@@ -20,10 +20,12 @@ function parseOrganized(body: string): OrganizedDump | null {
 }
 
 export function BrainDump({
+  autoOrganize = false,
   canAddToTop,
   onAddToTop,
   onFollowup,
 }: {
+  autoOrganize?: boolean;
   canAddToTop: boolean;
   onAddToTop: (title: string) => boolean;
   onFollowup: (partner: PartnerName, text: string) => void;
@@ -57,6 +59,8 @@ export function BrainDump({
       const parsed = o ? parseOrganized(o.body) : null;
       if (o && parsed) setOrganized({ data: parsed, at: o.created_at, by: o.author_name });
       setLoading(false);
+      // Opened from the card's "Organize with AI" pill: sort right away.
+      if (autoOrganize && d?.body.trim()) void organize(d.body);
     });
   }, [sb]);
 
@@ -95,12 +99,12 @@ export function BrainDump({
     timer.current = setTimeout(() => void persist(v), 800);
   };
 
-  const organize = async () => {
-    if (!text.trim()) return;
+  const organize = async (input: string = text) => {
+    if (!input.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      const r = await askAI({ mode: "organize", input: text });
+      const r = await askAI({ mode: "organize", input });
       if (!r.organized) throw new Error("Sage could not sort that. Please try again.");
       const at = new Date().toISOString();
       setOrganized({ data: r.organized, at, by: me.name });
@@ -172,7 +176,7 @@ export function BrainDump({
           </p>
 
           <button
-            onClick={organize}
+            onClick={() => void organize()}
             disabled={busy || !text.trim()}
             className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-ai px-4 font-bold text-white hover:opacity-90 disabled:opacity-50"
           >

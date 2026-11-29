@@ -4,7 +4,7 @@ import { AIError, chat, chatMessages, extractJson } from "@/lib/openrouter";
 import { DEFAULT_MODEL, isAIModelId, type ChatTurn } from "@/lib/ai-models";
 import { CHANNELS, isChannel } from "@/lib/channels";
 import { MEMBER_NAMES, isAssigneeChoice, isPartnerName, nameForEmail } from "@/lib/team";
-import type { DraftTask, Message, OrganizedDump } from "@/lib/types";
+import type { DraftTask, Message, OrganizedDump, Task } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -143,6 +143,39 @@ Reply with ONLY a JSON object, no other words:
           parking_lot: strings(parsed.parking_lot),
         };
         return NextResponse.json({ organized });
+      }
+
+      case "pulse": {
+        // A 2-sentence read on the last 3 days of Team Chat and Action Board activity.
+        const since = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+        const [msgs, tasks] = await Promise.all([
+          supabase.from("messages").select("*").gte("created_at", since).order("created_at", { ascending: false }).limit(60),
+          supabase.from("tasks").select("*").gte("updated_at", since).order("updated_at", { ascending: false }).limit(40),
+        ]);
+        if (msgs.error || tasks.error) return bad("Could not read team activity.", 500);
+        const m = ((msgs.data ?? []) as Message[]).reverse();
+        const t = (tasks.data ?? []) as Task[];
+        if (m.length === 0 && t.length === 0) {
+          return NextResponse.json({ text: "It has been quiet. No new chat messages or task changes in the last 3 days." });
+        }
+        const today = todayISO();
+        const chatLines = m.map((x) => `#${x.channel} ${nameForEmail(x.author_email)}: ${x.body}`).join("\n");
+        const taskLines = t
+          .map((x) => {
+            const late = x.status !== "done" && x.due_date && x.due_date < today ? " (LATE)" : "";
+            return `- [${x.status}] ${x.title} — ${x.assignee ?? "unassigned"}${x.due_date ? `, due ${x.due_date}` : ""}${late}`;
+          })
+          .join("\n");
+        const input = `TEAM CHAT (oldest first):\n${chatLines || "(none)"}\n\nACTION BOARD CHANGES:\n${taskLines || "(none)"}`.slice(
+          -MAX_INPUT,
+        );
+        const text = await chat(
+          `${ABOUT} Today is ${today}. Write a "Daily Pulse" for the Chief of Staff about the last 3 days of team chat and task activity. ${PLAIN}
+Reply with exactly 2 short sentences, under 45 words in total. Use names. Mention anything late, blocked, or waiting on someone. No headings, no bullets, no quotes.`,
+          input,
+          { maxTokens: 220 },
+        );
+        return NextResponse.json({ text: text.trim() });
       }
 
       case "chat": {

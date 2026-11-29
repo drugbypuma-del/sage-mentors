@@ -63,7 +63,7 @@ export interface CosPriority {
 export interface CosNote {
   id: string;
   user_id: string;
-  kind: "brain_dump" | "organized" | "checkin";
+  kind: "brain_dump" | "organized" | "checkin" | "pulse";
   partner: PartnerName | null;
   status: CheckinStatus | null;
   body: string;
@@ -72,6 +72,15 @@ export interface CosNote {
   updated_by_name: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface CosDecision {
+  id: string;
+  title: string;
+  details: string | null;
+  decided_by_name: string | null;
+  created_by: string;
+  created_at: string;
 }
 
 export interface DraftTask {
