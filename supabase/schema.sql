@@ -132,7 +132,34 @@ create table if not exists public.cos_notes (
 );
 create index if not exists cos_notes_kind_idx on public.cos_notes (user_id, kind, created_at desc);
 
+-- Ask AI research threads ------------------------------------------------------
+-- 'personal' threads are visible only to their creator; 'team' threads to all 4.
+create table if not exists public.ai_threads (
+  id              uuid primary key default gen_random_uuid(),
+  title           text not null default 'New chat',
+  visibility      text not null default 'personal' check (visibility in ('personal', 'team')),
+  created_by      text not null default lower(auth.jwt() ->> 'email'),   -- creator's email
+  created_by_name text,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now()
+);
+create index if not exists ai_threads_updated_idx on public.ai_threads (updated_at desc);
+
+create table if not exists public.ai_messages (
+  id          uuid primary key default gen_random_uuid(),
+  thread_id   uuid not null references public.ai_threads (id) on delete cascade,
+  role        text not null check (role in ('user', 'assistant')),
+  content     text not null,
+  model_label text,
+  sender_name text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists ai_messages_thread_idx on public.ai_messages (thread_id, created_at);
+
 -- updated_at triggers
+drop trigger if exists ai_threads_updated_at on public.ai_threads;
+create trigger ai_threads_updated_at before update on public.ai_threads
+  for each row execute function public.set_updated_at();
 drop trigger if exists tasks_updated_at on public.tasks;
 create trigger tasks_updated_at before update on public.tasks
   for each row execute function public.set_updated_at();
@@ -156,12 +183,16 @@ alter table public.pinned_files   enable row level security;
 alter table public.meeting_notes  enable row level security;
 alter table public.cos_priorities enable row level security;
 alter table public.cos_notes      enable row level security;
+alter table public.ai_threads     enable row level security;
+alter table public.ai_messages    enable row level security;
 
 -- Nobody signed out sees anything.
 revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
-  public.meeting_notes, public.cos_priorities, public.cos_notes from anon;
+  public.meeting_notes, public.cos_priorities, public.cos_notes,
+  public.ai_threads, public.ai_messages from anon;
 grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
-  public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes to authenticated;
+  public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes,
+  public.ai_threads, public.ai_messages to authenticated;
 
 -- profiles: team can see each other; you can only write your own row.
 drop policy if exists "team reads profiles" on public.profiles;
@@ -223,6 +254,45 @@ create policy "chief owns notes" on public.cos_notes
   using (public.is_chief() and user_id = auth.uid())
   with check (public.is_chief() and user_id = auth.uid());
 
+-- Ask AI threads: shared threads for the team, personal threads for their creator only.
+drop policy if exists "see shared or own ai threads" on public.ai_threads;
+create policy "see shared or own ai threads" on public.ai_threads
+  for select to authenticated
+  using (public.is_team_member() and (visibility = 'team' or created_by = lower(auth.jwt() ->> 'email')));
+drop policy if exists "start own ai threads" on public.ai_threads;
+create policy "start own ai threads" on public.ai_threads
+  for insert to authenticated
+  with check (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+drop policy if exists "update visible ai threads" on public.ai_threads;
+create policy "update visible ai threads" on public.ai_threads
+  for update to authenticated
+  using (public.is_team_member() and (visibility = 'team' or created_by = lower(auth.jwt() ->> 'email')))
+  with check (public.is_team_member() and (visibility = 'team' or created_by = lower(auth.jwt() ->> 'email')));
+drop policy if exists "delete own ai threads" on public.ai_threads;
+create policy "delete own ai threads" on public.ai_threads
+  for delete to authenticated
+  using (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+
+-- Messages follow their thread: you can read/add to any thread you can see.
+drop policy if exists "read messages in visible ai threads" on public.ai_messages;
+create policy "read messages in visible ai threads" on public.ai_messages
+  for select to authenticated
+  using (public.is_team_member() and exists (select 1 from public.ai_threads t where t.id = thread_id));
+drop policy if exists "add messages to visible ai threads" on public.ai_messages;
+create policy "add messages to visible ai threads" on public.ai_messages
+  for insert to authenticated
+  with check (public.is_team_member() and exists (select 1 from public.ai_threads t where t.id = thread_id));
+drop policy if exists "delete messages in own ai threads" on public.ai_messages;
+create policy "delete messages in own ai threads" on public.ai_messages
+  for delete to authenticated
+  using (
+    public.is_team_member()
+    and exists (
+      select 1 from public.ai_threads t
+      where t.id = thread_id and t.created_by = lower(auth.jwt() ->> 'email')
+    )
+  );
+
 -- ----------------------------------------------------------------------------
 -- Realtime: live updates for team tables (never the Chief of Staff tables).
 -- ----------------------------------------------------------------------------
@@ -233,7 +303,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach t in array array['messages', 'tasks', 'pinned_files', 'meeting_notes'] loop
+  foreach t in array array['messages', 'tasks', 'pinned_files', 'meeting_notes', 'ai_threads', 'ai_messages'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

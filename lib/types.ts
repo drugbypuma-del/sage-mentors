@@ -82,6 +82,28 @@ export interface OrganizedDump {
   parking_lot: string[];
 }
 
+export type AIThreadVisibility = "personal" | "team";
+
+export interface AIThread {
+  id: string;
+  title: string;
+  visibility: AIThreadVisibility;
+  created_by: string;
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIMessage {
+  id: string;
+  thread_id: string;
+  role: "user" | "assistant";
+  content: string;
+  model_label: string | null;
+  sender_name: string | null;
+  created_at: string;
+}
+
 export interface DriveFile {
   id: string;
   name: string;

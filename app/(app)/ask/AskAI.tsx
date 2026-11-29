@@ -1,26 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Bot, Check, ListChecks, MessageCircle, Plus, Send } from "lucide-react";
+import { ArrowLeft, Bot, Check, ListChecks, Lock, MessageCircle, MessagesSquare, Send, Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { askAI } from "@/lib/ai-client";
 import { AI_MODELS, DEFAULT_MODEL, isAIModelId, modelLabel, type AIModelId } from "@/lib/ai-models";
-import type { DraftTask } from "@/lib/types";
+import type { AIMessage, AIThread, AIThreadVisibility, DraftTask } from "@/lib/types";
+import { isMemberName } from "@/lib/team";
 import { useMe } from "@/components/providers";
 import { SimpleText } from "@/components/SimpleText";
 import { TaskPreview } from "@/components/TaskPreview";
 import { Avatar, ErrorNote, Spinner } from "@/components/ui";
-
-interface Turn {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  /** The model that actually answered (assistant turns). */
-  model?: string;
-  /** The model picked in the dropdown when this was asked (assistant turns). */
-  picked?: AIModelId;
-}
+import { ThreadSidebar } from "./ThreadSidebar";
 
 interface TaskState {
   loading: boolean;
@@ -29,7 +21,13 @@ interface TaskState {
   runId: number;
 }
 
-const CHAT_KEY = "sm-ask-chat";
+/** A chat that exists only on screen until its first question is sent. */
+interface Draft {
+  title: string;
+  visibility: AIThreadVisibility;
+}
+
+const LAST_THREAD_KEY = "sm-ask-thread";
 const MODEL_KEY = "sm-ask-model";
 
 const EXAMPLES = [
@@ -38,57 +36,130 @@ const EXAMPLES = [
   "Draft a simple 6-week plan for a leadership workshop series",
 ];
 
-function answeredBy(t: Turn): string {
-  if (!t.picked || t.picked === "openrouter/auto") {
-    return t.model && t.model !== "openrouter/auto" ? `Auto → ${modelLabel(t.model)}` : "Auto";
+function labelFor(picked: AIModelId, answered?: string): string {
+  if (picked === "openrouter/auto") {
+    return answered && answered !== "openrouter/auto" ? `Auto → ${modelLabel(answered)}` : "Auto";
   }
-  return modelLabel(t.picked);
+  return modelLabel(picked);
 }
 
-function newId() {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** Short title from the first question: first ~7 words, max 60 characters. */
+function autoTitle(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  const words = clean.split(" ").slice(0, 7).join(" ");
+  const cut = words.length > 60 ? `${words.slice(0, 57).trimEnd()}…` : words;
+  return cut.length < clean.length && !cut.endsWith("…") ? `${cut}…` : cut || "New chat";
+}
+
+function tempId() {
+  return `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export function AskAI() {
   const me = useMe();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const sb = getSupabase();
+
+  const [threads, setThreads] = useState<AIThread[]>([]);
+  const [threadsLoading, setThreadsLoading] = useState(true);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<Draft>({ title: "", visibility: "personal" });
+  const [messages, setMessages] = useState<AIMessage[]>([]);
+  const [msgsLoading, setMsgsLoading] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AIModelId>(DEFAULT_MODEL);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [posted, setPosted] = useState<Record<string, "posting" | "done" | "error">>({});
   const [taskStates, setTaskStates] = useState<Record<string, TaskState>>({});
+
+  const activeRef = useRef<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const restored = useRef(false);
 
-  // Bring back this tab's conversation and your last model choice.
+  const active = useMemo(() => threads.find((t) => t.id === activeId) ?? null, [threads, activeId]);
+  const visibility: AIThreadVisibility = active ? active.visibility : draft.visibility;
+  const isShared = visibility === "team";
+  const teamThreads = useMemo(() => threads.filter((t) => t.visibility === "team"), [threads]);
+  const myThreads = useMemo(
+    () => threads.filter((t) => t.visibility === "personal" && t.created_by.toLowerCase() === me.email),
+    [threads, me.email],
+  );
+
+  const loadThreads = useCallback(async () => {
+    const { data, error } = await sb.from("ai_threads").select("*").order("updated_at", { ascending: false }).limit(200);
+    if (error) setError("Could not load your chats. Please refresh.");
+    else setThreads((data ?? []) as AIThread[]);
+    setThreadsLoading(false);
+    return (data ?? []) as AIThread[];
+  }, [sb]);
+
+  const openThread = useCallback(
+    async (t: AIThread) => {
+      activeRef.current = t.id;
+      setActiveId(t.id);
+      setSidebarOpen(false);
+      setError(null);
+      setPosted({});
+      setTaskStates({});
+      setMessages([]);
+      setMsgsLoading(true);
+      try {
+        localStorage.setItem(LAST_THREAD_KEY, t.id);
+      } catch {
+        // ignore
+      }
+      const { data, error } = await sb
+        .from("ai_messages")
+        .select("*")
+        .eq("thread_id", t.id)
+        .order("created_at", { ascending: true });
+      if (activeRef.current !== t.id) return;
+      if (error) setError("Could not load this chat. Please try again.");
+      else setMessages((data ?? []) as AIMessage[]);
+      setMsgsLoading(false);
+    },
+    [sb],
+  );
+
+  // First load: chats list, last model, and the chat you had open.
   useEffect(() => {
+    let lastId: string | null = null;
     try {
-      const saved = sessionStorage.getItem(CHAT_KEY);
-      if (saved) setTurns(JSON.parse(saved) as Turn[]);
+      lastId = localStorage.getItem(LAST_THREAD_KEY);
       const m = localStorage.getItem(MODEL_KEY);
       if (isAIModelId(m)) setModel(m);
     } catch {
-      // Storage blocked: start fresh.
-    }
-    restored.current = true;
-  }, []);
-
-  useEffect(() => {
-    if (!restored.current) return;
-    try {
-      sessionStorage.setItem(CHAT_KEY, JSON.stringify(turns));
-    } catch {
       // ignore
     }
-  }, [turns]);
+    void loadThreads().then((list) => {
+      const last = list.find((t) => t.id === lastId);
+      if (last) void openThread(last);
+    });
+  }, [loadThreads, openThread]);
+
+  // Live: new messages in the open chat (e.g. a teammate in a shared thread) and list changes.
+  useEffect(() => {
+    const sub = sb
+      .channel("ask-ai")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "ai_messages" }, (payload) => {
+        const m = payload.new as AIMessage;
+        if (m.thread_id !== activeRef.current) return;
+        setMessages((list) =>
+          list.some((x) => x.id === m.id) ? list : [...list, m].sort((a, b) => (a.created_at < b.created_at ? -1 : 1)),
+        );
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "ai_threads" }, () => void loadThreads())
+      .subscribe();
+    return () => {
+      void sb.removeChannel(sub);
+    };
+  }, [sb, loadThreads]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-  }, [turns.length, busy]);
+  }, [messages.length, busy]);
 
   const pickModel = (m: AIModelId) => {
     setModel(m);
@@ -99,60 +170,165 @@ export function AskAI() {
     }
   };
 
+  const startNew = (title: string, vis: AIThreadVisibility) => {
+    activeRef.current = null;
+    setActiveId(null);
+    setDraft({ title, visibility: vis });
+    setMessages([]);
+    setPosted({});
+    setTaskStates({});
+    setError(null);
+    setSidebarOpen(false);
+    try {
+      localStorage.removeItem(LAST_THREAD_KEY);
+    } catch {
+      // ignore
+    }
+    inputRef.current?.focus();
+  };
+
+  const deleteThread = async (t: AIThread) => {
+    const note = t.visibility === "team" ? " Your teammates will lose it too." : "";
+    if (!window.confirm(`Delete "${t.title}"? This can't be undone.${note}`)) return;
+    await sb.from("ai_messages").delete().eq("thread_id", t.id);
+    const { error } = await sb.from("ai_threads").delete().eq("id", t.id);
+    if (error) {
+      setError("Could not delete that chat. Please try again.");
+      return;
+    }
+    setThreads((list) => list.filter((x) => x.id !== t.id));
+    if (activeId === t.id) startNew("", "personal");
+  };
+
   const send = async () => {
     const text = input.trim();
     if (!text || busy) return;
-    const userTurn: Turn = { id: newId(), role: "user", content: text };
-    const next = [...turns, userTurn];
-    setTurns(next);
-    setInput("");
     setError(null);
     setBusy(true);
+    setInput("");
+
+    const startedIn = activeId;
+    const pending: AIMessage = {
+      id: tempId(),
+      thread_id: activeId ?? "draft",
+      role: "user",
+      content: text,
+      model_label: null,
+      sender_name: me.name,
+      created_at: new Date().toISOString(),
+    };
+    const history = [...messages, pending];
+    setMessages(history);
+
+    // 1) Ask the AI. In shared threads, tell it who asked each question.
+    let reply: { text: string; label: string };
     try {
       const r = await askAI({
         mode: "chat",
         model,
-        messages: next.map(({ role, content }) => ({ role, content })),
+        messages: history.map((m) => ({
+          role: m.role,
+          content: isShared && m.role === "user" ? `${m.sender_name ?? "Teammate"}: ${m.content}` : m.content,
+        })),
       });
-      setTurns((list) => [...list, { id: newId(), role: "assistant", content: r.text ?? "", model: r.model, picked: model }]);
+      reply = { text: r.text ?? "", label: labelFor(model, r.model) };
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
-      // Put the question back so nothing is lost.
-      setTurns((list) => list.filter((t) => t.id !== userTurn.id));
+      setMessages((list) => list.filter((m) => m.id !== pending.id));
       setInput(text);
-    } finally {
       setBusy(false);
-      inputRef.current?.focus();
+      return;
     }
-  };
 
-  const newChat = () => {
-    if (turns.length && !window.confirm("Start a new chat? This conversation will be cleared.")) return;
-    setTurns([]);
-    setPosted({});
-    setTaskStates({});
-    setError(null);
-    setInput("");
+    // 2) Save: create the thread on its first question, then store both messages.
+    let threadId = startedIn;
+    if (!threadId) {
+      const { data, error } = await sb
+        .from("ai_threads")
+        .insert({
+          title: draft.title || autoTitle(text),
+          visibility: draft.visibility,
+          created_by: me.email,
+          created_by_name: me.name,
+        })
+        .select()
+        .single();
+      if (error || !data) {
+        setMessages((list) => [...list, { ...pending, id: tempId(), role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI" }]);
+        setError("The answer is shown but could not be saved. Check your connection.");
+        setBusy(false);
+        return;
+      }
+      const t = data as AIThread;
+      threadId = t.id;
+      setThreads((list) => [t, ...list.filter((x) => x.id !== t.id)]);
+      // Only switch to the new thread if you didn't open another chat while waiting.
+      if (activeRef.current === null) {
+        activeRef.current = t.id;
+        setActiveId(t.id);
+        try {
+          localStorage.setItem(LAST_THREAD_KEY, t.id);
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const askedAt = new Date(pending.created_at);
+    const answeredAt = new Date(Math.max(Date.now(), askedAt.getTime() + 1));
+    const { data: saved, error: saveError } = await sb
+      .from("ai_messages")
+      .insert([
+        { thread_id: threadId, role: "user", content: text, sender_name: me.name, model_label: null, created_at: askedAt.toISOString() },
+        { thread_id: threadId, role: "assistant", content: reply.text, sender_name: "AI", model_label: reply.label, created_at: answeredAt.toISOString() },
+      ])
+      .select();
+
+    if (activeRef.current === threadId) {
+      if (saveError || !saved) {
+        setMessages((list) => [
+          ...list,
+          { ...pending, id: tempId(), thread_id: threadId!, role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI", created_at: answeredAt.toISOString() },
+        ]);
+        setError("The answer is shown but could not be saved. Check your connection.");
+      } else {
+        const rows = saved as AIMessage[];
+        setMessages((list) => {
+          const kept = list.filter((m) => m.id !== pending.id && !rows.some((r) => r.id === m.id));
+          return [...kept, ...rows].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+        });
+      }
+    }
+
+    // Move the thread to the top of the list.
+    const now = new Date().toISOString();
+    setThreads((list) => {
+      const t = list.find((x) => x.id === threadId);
+      return t ? [{ ...t, updated_at: now }, ...list.filter((x) => x.id !== threadId)] : list;
+    });
+    void sb.from("ai_threads").update({ updated_at: now }).eq("id", threadId);
+
+    setBusy(false);
     inputRef.current?.focus();
   };
 
-  const postToGeneral = async (t: Turn) => {
-    setPosted((p) => ({ ...p, [t.id]: "posting" }));
-    const body = `From Ask AI (${answeredBy(t)}):\n\n${t.content}`.slice(0, 4000);
-    const { error } = await getSupabase().from("messages").insert({ channel: "general", body, user_id: me.id });
-    setPosted((p) => ({ ...p, [t.id]: error ? "error" : "done" }));
+  const postToGeneral = async (m: AIMessage) => {
+    setPosted((p) => ({ ...p, [m.id]: "posting" }));
+    const body = `From Ask AI (${m.model_label ?? "AI"}):\n\n${m.content}`.slice(0, 4000);
+    const { error } = await sb.from("messages").insert({ channel: "general", body, user_id: me.id });
+    setPosted((p) => ({ ...p, [m.id]: error ? "error" : "done" }));
   };
 
-  const toTasks = async (t: Turn) => {
-    const prevRun = taskStates[t.id]?.runId ?? 0;
-    setTaskStates((s) => ({ ...s, [t.id]: { loading: true, runId: prevRun } }));
+  const toTasks = async (m: AIMessage) => {
+    const prevRun = taskStates[m.id]?.runId ?? 0;
+    setTaskStates((s) => ({ ...s, [m.id]: { loading: true, runId: prevRun } }));
     try {
-      const r = await askAI({ mode: "tasks", input: t.content });
-      setTaskStates((s) => ({ ...s, [t.id]: { loading: false, tasks: r.tasks ?? [], runId: prevRun + 1 } }));
+      const r = await askAI({ mode: "tasks", input: m.content });
+      setTaskStates((s) => ({ ...s, [m.id]: { loading: false, tasks: r.tasks ?? [], runId: prevRun + 1 } }));
     } catch (e) {
       setTaskStates((s) => ({
         ...s,
-        [t.id]: { loading: false, error: e instanceof Error ? e.message : "Something went wrong.", runId: prevRun },
+        [m.id]: { loading: false, error: e instanceof Error ? e.message : "Something went wrong.", runId: prevRun },
       }));
     }
   };
@@ -160,8 +336,10 @@ export function AskAI() {
   const actionBtn =
     "flex min-h-10 items-center gap-1.5 rounded-lg border border-line bg-card px-3 text-sm font-bold hover:border-ai disabled:opacity-60 disabled:hover:border-line";
 
+  const title = active?.title ?? (draft.title || "New chat");
+
   return (
-    <div className="mx-auto flex max-w-4xl flex-col">
+    <div>
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <Link
           href="/"
@@ -179,157 +357,211 @@ export function AskAI() {
           </div>
         </div>
         <button
-          onClick={newChat}
-          className="ml-auto flex min-h-11 items-center gap-2 rounded-xl bg-ai-soft px-4 font-bold text-ai hover:bg-ai hover:text-white"
+          onClick={() => setSidebarOpen((v) => !v)}
+          aria-expanded={sidebarOpen}
+          aria-controls="ask-sidebar"
+          className="ml-auto flex min-h-11 items-center gap-2 rounded-xl border-2 border-line bg-card px-3 font-bold hover:border-ai lg:hidden"
         >
-          <Plus size={18} aria-hidden /> New Chat
+          <MessagesSquare size={18} aria-hidden /> {sidebarOpen ? "Hide chats" : `Chats (${teamThreads.length + myThreads.length})`}
         </button>
       </div>
 
-      <section aria-label="Conversation" aria-live="polite" className="space-y-5 pb-4">
-        {turns.length === 0 && !busy && (
-          <div className="calm-flat rounded-3xl border border-line bg-card p-6 shadow-sm">
-            <p className="text-lg font-bold">What do you want to think through?</p>
-            <p className="mt-1 text-ink-soft">Pick a model, or leave it on Auto. Try one of these to start:</p>
-            <div className="mt-4 flex flex-col gap-2">
-              {EXAMPLES.map((ex) => (
-                <button
-                  key={ex}
-                  onClick={() => {
-                    setInput(ex);
-                    inputRef.current?.focus();
-                  }}
-                  className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2 text-left hover:border-ai"
-                >
-                  {ex}
-                </button>
-              ))}
-            </div>
+      <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside id="ask-sidebar" aria-label="Your chats" className={`${sidebarOpen ? "block" : "hidden"} lg:block`}>
+          <div className="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
+            <ThreadSidebar
+              meEmail={me.email}
+              teamThreads={teamThreads}
+              myThreads={myThreads}
+              loading={threadsLoading}
+              activeId={activeId}
+              onOpen={(t) => void openThread(t)}
+              onNew={startNew}
+              onDelete={(t) => void deleteThread(t)}
+            />
           </div>
-        )}
+        </aside>
 
-        {turns.map((t) =>
-          t.role === "user" ? (
-            <div key={t.id} className="flex justify-end gap-3">
-              <div className="readable rounded-2xl rounded-tr-md bg-ai-soft px-4 py-3">
-                <p className="whitespace-pre-wrap break-words">{t.content}</p>
+        <div className="flex min-w-0 flex-col">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <h2 className="min-w-0 truncate text-xl font-bold">{title}</h2>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-bold ${
+                isShared ? "bg-chat-soft text-chat" : "bg-paper text-ink-soft"
+              }`}
+            >
+              {isShared ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
+              {isShared ? "Shared · all 4 of us can see this" : "Personal · only you"}
+            </span>
+            {active && isShared && active.created_by_name && (
+              <span className="text-sm text-ink-soft">Started by {active.created_by_name}</span>
+            )}
+          </div>
+
+          <section aria-label="Conversation" aria-live="polite" className="space-y-5 pb-4">
+            {msgsLoading && <Spinner label="Loading chat…" />}
+
+            {!msgsLoading && messages.length === 0 && !busy && (
+              <div className="calm-flat rounded-3xl border border-line bg-card p-6 shadow-sm">
+                <p className="text-lg font-bold">What do you want to think through?</p>
+                <p className="mt-1 text-ink-soft">
+                  {isShared
+                    ? "This chat is shared, so the whole team can read and continue it."
+                    : "This chat is just for you. It saves automatically."}{" "}
+                  Try one of these:
+                </p>
+                <div className="mt-4 flex flex-col gap-2">
+                  {EXAMPLES.map((ex) => (
+                    <button
+                      key={ex}
+                      onClick={() => {
+                        setInput(ex);
+                        inputRef.current?.focus();
+                      }}
+                      className="min-h-11 rounded-xl border border-line bg-paper px-4 py-2 text-left hover:border-ai"
+                    >
+                      {ex}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <Avatar name={me.name} />
-            </div>
-          ) : (
-            <article key={t.id} className="calm-flat rounded-2xl border border-line bg-card p-4 shadow-sm sm:p-5">
-              <p className="mb-2 flex items-center gap-2 text-sm font-bold text-ai">
-                <Bot size={16} aria-hidden /> {answeredBy(t)}
-              </p>
-              <div className="break-words">
-                <SimpleText text={t.content} />
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  className={actionBtn}
-                  onClick={() => void postToGeneral(t)}
-                  disabled={posted[t.id] === "posting" || posted[t.id] === "done"}
-                >
-                  {posted[t.id] === "done" ? (
-                    <>
-                      <Check size={16} className="text-tasks" aria-hidden /> Posted to #general
-                    </>
-                  ) : (
-                    <>
-                      <MessageCircle size={16} className="text-chat" aria-hidden />
-                      {posted[t.id] === "posting" ? "Posting…" : "Post to #general"}
-                    </>
+            )}
+
+            {messages.map((m) => {
+              if (m.role === "user") {
+                const name = isMemberName(m.sender_name) ? m.sender_name : "Teammate";
+                const mine = m.sender_name === me.name;
+                return (
+                  <div key={m.id} className="flex justify-end gap-3">
+                    <div className="flex min-w-0 flex-col items-end">
+                      {isShared && <span className="mb-1 text-sm font-bold text-ink-soft">{mine ? `${name} (you)` : name}</span>}
+                      <div className="readable rounded-2xl rounded-tr-md bg-ai-soft px-4 py-3">
+                        <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                      </div>
+                    </div>
+                    <Avatar name={name} />
+                  </div>
+                );
+              }
+              const ts = taskStates[m.id];
+              const saved = !m.id.startsWith("temp-");
+              return (
+                <article key={m.id} className="calm-flat rounded-2xl border border-line bg-card p-4 shadow-sm sm:p-5">
+                  <p className="mb-2 flex items-center gap-2 text-sm font-bold text-ai">
+                    <Bot size={16} aria-hidden /> {m.model_label ?? "AI"}
+                  </p>
+                  <div className="break-words">
+                    <SimpleText text={m.content} />
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      className={actionBtn}
+                      onClick={() => void postToGeneral(m)}
+                      disabled={posted[m.id] === "posting" || posted[m.id] === "done"}
+                    >
+                      {posted[m.id] === "done" ? (
+                        <>
+                          <Check size={16} className="text-tasks" aria-hidden /> Posted to #general
+                        </>
+                      ) : (
+                        <>
+                          <MessageCircle size={16} className="text-chat" aria-hidden />
+                          {posted[m.id] === "posting" ? "Posting…" : "Post to #general"}
+                        </>
+                      )}
+                    </button>
+                    <button className={actionBtn} onClick={() => void toTasks(m)} disabled={ts?.loading}>
+                      <ListChecks size={16} className="text-tasks" aria-hidden />
+                      {ts?.loading ? "Finding tasks…" : "Turn into tasks"}
+                    </button>
+                    {!saved && <span className="self-center text-sm font-bold text-video">Not saved</span>}
+                  </div>
+                  {posted[m.id] === "error" && (
+                    <div className="mt-3">
+                      <ErrorNote>Could not post to #general. Please try again.</ErrorNote>
+                    </div>
                   )}
-                </button>
-                <button className={actionBtn} onClick={() => void toTasks(t)} disabled={taskStates[t.id]?.loading}>
-                  <ListChecks size={16} className="text-tasks" aria-hidden />
-                  {taskStates[t.id]?.loading ? "Finding tasks…" : "Turn into tasks"}
-                </button>
+                  {ts?.error && (
+                    <div className="mt-3">
+                      <ErrorNote>{ts.error}</ErrorNote>
+                    </div>
+                  )}
+                  {ts?.tasks && (
+                    <div className="mt-4">
+                      <TaskPreview key={ts.runId} initial={ts.tasks} source="ai" />
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+
+            {busy && (
+              <div className="rounded-2xl border border-line bg-card p-4">
+                <Spinner label={`${modelLabel(model)} is thinking…`} />
               </div>
-              {posted[t.id] === "error" && (
-                <div className="mt-3">
-                  <ErrorNote>Could not post to #general. Please try again.</ErrorNote>
-                </div>
-              )}
-              {taskStates[t.id]?.error && (
-                <div className="mt-3">
-                  <ErrorNote>{taskStates[t.id].error}</ErrorNote>
-                </div>
-              )}
-              {taskStates[t.id]?.tasks && (
-                <div className="mt-4">
-                  <TaskPreview key={taskStates[t.id].runId} initial={taskStates[t.id].tasks!} source="ai" />
-                </div>
-              )}
-            </article>
-          ),
-        )}
+            )}
+            <div ref={endRef} />
+          </section>
 
-        {busy && (
-          <div className="rounded-2xl border border-line bg-card p-4">
-            <Spinner label={`${modelLabel(model)} is thinking…`} />
-          </div>
-        )}
-        <div ref={endRef} />
-      </section>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send();
-        }}
-        className="calm-flat sticky bottom-0 rounded-t-3xl border border-b-0 border-line bg-card p-4 shadow-[0_-4px_16px_rgba(31,41,51,0.06)] sm:rounded-3xl sm:border-b sm:mb-4"
-      >
-        {error && (
-          <div className="mb-3">
-            <ErrorNote>{error}</ErrorNote>
-          </div>
-        )}
-        <label htmlFor="ask-input" className="sr-only">
-          Your question
-        </label>
-        <textarea
-          id="ask-input"
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+          <form
+            onSubmit={(e) => {
               e.preventDefault();
               void send();
-            }
-          }}
-          rows={3}
-          maxLength={12000}
-          placeholder="Ask anything — brainstorm curriculum, research ideas, or draft a plan..."
-          className="w-full resize-y rounded-2xl border-2 border-line bg-paper px-4 py-3 text-lg focus:border-ai focus:outline-none"
-        />
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <p className="calm-hide mr-auto text-xs text-ink-soft">Enter to send · Shift + Enter for a new line</p>
-          <label htmlFor="ask-model" className="sr-only">
-            AI model
-          </label>
-          <select
-            id="ask-model"
-            value={model}
-            onChange={(e) => isAIModelId(e.target.value) && pickModel(e.target.value)}
-            className="min-h-12 flex-1 rounded-xl border-2 border-line bg-card px-3 font-bold sm:flex-none"
+            }}
+            className="calm-flat sticky bottom-0 rounded-t-3xl border border-b-0 border-line bg-card p-4 shadow-[0_-4px_16px_rgba(31,41,51,0.06)] sm:mb-4 sm:rounded-3xl sm:border-b"
           >
-            {AI_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={busy || !input.trim()}
-            className="flex min-h-12 items-center gap-2 rounded-xl bg-ai px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
-          >
-            <Send size={18} aria-hidden /> Send
-          </button>
+            {error && (
+              <div className="mb-3">
+                <ErrorNote>{error}</ErrorNote>
+              </div>
+            )}
+            <label htmlFor="ask-input" className="sr-only">
+              Your question
+            </label>
+            <textarea
+              id="ask-input"
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              rows={3}
+              maxLength={12000}
+              placeholder="Ask anything — brainstorm curriculum, research ideas, or draft a plan..."
+              className="w-full resize-y rounded-2xl border-2 border-line bg-paper px-4 py-3 text-lg focus:border-ai focus:outline-none"
+            />
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <p className="calm-hide mr-auto text-xs text-ink-soft">Enter to send · Shift + Enter for a new line</p>
+              <label htmlFor="ask-model" className="sr-only">
+                AI model
+              </label>
+              <select
+                id="ask-model"
+                value={model}
+                onChange={(e) => isAIModelId(e.target.value) && pickModel(e.target.value)}
+                className="min-h-12 flex-1 rounded-xl border-2 border-line bg-card px-3 font-bold sm:flex-none"
+              >
+                {AI_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={busy || msgsLoading || !input.trim()}
+                className="flex min-h-12 items-center gap-2 rounded-xl bg-ai px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Send size={18} aria-hidden /> Send
+              </button>
+            </div>
+          </form>
         </div>
-      </form>
+      </div>
     </div>
   );
 }
