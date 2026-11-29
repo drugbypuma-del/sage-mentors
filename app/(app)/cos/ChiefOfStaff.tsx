@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Brain, Briefcase, Radar, RefreshCw, ScrollText, Target, Users } from "lucide-react";
+import { Activity, Brain, Radar, RefreshCw, ScrollText, Target, Users } from "lucide-react";
 import { MEMBER_NAMES, type PartnerName } from "@/lib/team";
 import type { CheckinStatus } from "@/lib/types";
 import { timeAgo } from "@/lib/dates";
@@ -73,16 +73,7 @@ export function ChiefOfStaff() {
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 sm:mb-6 sm:gap-4">
-        <div className="calm-plain hidden h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-ai-soft text-ai sm:flex">
-          <Briefcase size={28} aria-hidden />
-        </div>
-        <h1 className="text-lg leading-tight font-bold sm:text-3xl">Chief of Staff</h1>
-        <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-ai bg-ai-soft px-2.5 py-1 text-xs leading-snug font-bold text-ai sm:ml-auto sm:px-3 sm:text-sm">
-          <Users size={14} className="shrink-0" aria-hidden />
-          Managed by Dario · Shared with all partners for continuity
-        </span>
-      </div>
+      <h1 className="mb-2 truncate text-lg leading-tight font-bold sm:text-xl">Chief of Staff</h1>
 
       <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4">
         <GridCard
