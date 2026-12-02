@@ -18,6 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getSupabase, signInWithGoogle } from "@/lib/supabase/client";
+import { notifyFile } from "@/lib/push";
 import type { DriveFile, FileKind, PinnedFile } from "@/lib/types";
 import { timeAgo } from "@/lib/dates";
 import { Card, ErrorNote, PageTitle, Spinner } from "@/components/ui";
@@ -147,6 +148,7 @@ export function FilesBoard() {
       return false;
     }
     const p = data as PinnedFile;
+    notifyFile(p.id);
     setPins((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
     return true;
   };

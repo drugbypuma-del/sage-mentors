@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Lock, ScrollText, Trash2 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
+import { notifyDecision } from "@/lib/push";
 import { useMe } from "@/components/providers";
 import type { CosDecision } from "@/lib/types";
 import { prettyDate, timeAgo } from "@/lib/dates";
@@ -46,6 +47,7 @@ export function DecisionLog() {
       return;
     }
     setItems((list) => [data as CosDecision, ...list]);
+    notifyDecision((data as CosDecision).id);
     setTitle("");
     setDetails("");
   };

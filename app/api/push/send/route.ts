@@ -1,128 +1,146 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { sendNotification, setVapidDetails } from "web-push";
 import { getTeamUser } from "@/lib/supabase/server";
 import { TEAM, nameForEmail } from "@/lib/team";
-import type { Message, Task } from "@/lib/types";
+import { clip, deliver, pushConfigured, sameNote, teammatesOf, type PushNote } from "@/lib/push-server";
+import type { CosDecision, CosNote, Message, PinnedFile, Task } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-interface PushRow {
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-  user_email: string;
-}
-
-interface Note {
-  title: string;
-  body: string;
-  url: string;
-  tag: string;
-}
-
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 function bad(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
+const CHECKIN_STATUS: Record<string, string> = {
+  on_track: "on track",
+  needs_help: "needs help",
+  waiting: "waiting",
+};
+
 /**
  * Sends lock-screen notifications to teammates.
- * The client only says *what* happened (task ids or a message id). The text and the
- * recipients are worked out here from the database, so nobody can push arbitrary content.
- *   { kind: "tasks", ids: string[] }  → each assignee (not the sender) hears about their new tasks
- *   { kind: "chat",  id: string }     → the other 3 partners hear about a new Team Chat message
+ * The client only says *what* happened (an id). The text and the recipients are worked
+ * out here from the database, and the sender must be the one who created the item,
+ * so nobody can push arbitrary content.
+ *   { kind: "tasks",    ids }  → each assignee (not the sender) hears about their new tasks
+ *   { kind: "chat",     id }   → the other 3 partners hear about a new Team Chat message
+ *   { kind: "file",     id }   → the other 3 partners hear about a newly pinned file
+ *   { kind: "checkin",  id }   → the other 3 partners hear about a Partner Check-in
+ *   { kind: "decision", id }   → the other 3 partners hear about a logged Decision
+ *   { kind: "test" }           → only the sender's own devices get a test alert
+ * Video call alerts are sent by /api/daily itself when someone joins.
  */
 export async function POST(request: NextRequest) {
   const { supabase, user } = await getTeamUser();
   if (!user) return bad("Please sign in first.", 401);
-
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  if (!publicKey || !privateKey) return NextResponse.json({ sent: 0, skipped: "Push keys are not set up." });
-
-  const origin = new URL(request.url).origin;
-  const subject = process.env.VAPID_SUBJECT || (origin.startsWith("https://") ? origin : "https://localhost");
-  setVapidDetails(subject, publicKey, privateKey);
+  if (!pushConfigured()) return NextResponse.json({ sent: 0, skipped: "Push keys are not set up." });
 
   const me = user.email!.toLowerCase();
   const myName = nameForEmail(me);
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  const id = typeof body?.id === "string" ? body.id : null;
+  const others = teammatesOf(me);
 
-  // recipient email → notification
-  const notes = new Map<string, Note>();
+  let notes = new Map<string, PushNote>();
 
-  if (body?.kind === "tasks" && Array.isArray(body.ids)) {
-    const ids = body.ids.filter((x): x is string => typeof x === "string").slice(0, 50);
-    if (!ids.length) return NextResponse.json({ sent: 0 });
-    const { data, error } = await supabase.from("tasks").select("*").in("id", ids);
-    if (error) return bad("Could not read the tasks.", 500);
+  switch (body?.kind) {
+    case "tasks": {
+      const ids = Array.isArray(body.ids) ? body.ids.filter((x): x is string => typeof x === "string").slice(0, 50) : [];
+      if (!ids.length) return NextResponse.json({ sent: 0 });
+      const { data, error } = await supabase.from("tasks").select("*").in("id", ids);
+      if (error) return bad("Could not read the tasks.", 500);
 
-    const byAssignee = new Map<string, Task[]>();
-    for (const t of (data ?? []) as Task[]) {
-      if (!t.assignee) continue;
-      byAssignee.set(t.assignee, [...(byAssignee.get(t.assignee) ?? []), t]);
+      const byAssignee = new Map<string, Task[]>();
+      for (const t of (data ?? []) as Task[]) {
+        if (!t.assignee || (t.created_by && t.created_by !== user.id)) continue;
+        byAssignee.set(t.assignee, [...(byAssignee.get(t.assignee) ?? []), t]);
+      }
+      for (const [name, list] of byAssignee) {
+        const email = TEAM.find((m) => m.name === name)?.email;
+        if (!email || email === me) continue;
+        notes.set(email, {
+          title: list.length === 1 ? `New task from ${myName}` : `${list.length} new tasks from ${myName}`,
+          body: clip(list.map((t) => t.title).join(" · ")),
+          url: "/tasks",
+          tag: `tasks-${Date.now()}`,
+        });
+      }
+      break;
     }
-    for (const [name, list] of byAssignee) {
-      const email = TEAM.find((m) => m.name === name)?.email;
-      if (!email || email === me) continue;
-      notes.set(email, {
-        title: list.length === 1 ? `New task from ${myName}` : `${list.length} new tasks from ${myName}`,
-        body: clip(list.map((t) => t.title).join(" · "), 180),
-        url: "/tasks",
-        tag: `tasks-${Date.now()}`,
-      });
-    }
-  } else if (body?.kind === "chat" && typeof body.id === "string") {
-    const { data, error } = await supabase.from("messages").select("*").eq("id", body.id).maybeSingle();
-    if (error) return bad("Could not read the message.", 500);
-    const m = data as Message | null;
-    // Only the author of a message can announce it.
-    if (!m || m.author_email.toLowerCase() !== me) return bad("That message was not found.", 404);
-    for (const member of TEAM) {
-      if (member.email === me) continue;
-      notes.set(member.email, {
-        title: `${myName} in #${m.channel}${m.parent_id ? " (reply)" : ""}`,
-        body: clip(m.body, 180),
+
+    case "chat": {
+      if (!id) return bad("Nothing to send.");
+      const { data } = await supabase.from("messages").select("*").eq("id", id).maybeSingle();
+      const m = data as Message | null;
+      if (!m || m.author_email.toLowerCase() !== me) return bad("That message was not found.", 404);
+      notes = sameNote(others, {
+        title: `${myName} in #${m.channel}${m.parent_id ? " (thread reply)" : ""}`,
+        body: clip(m.body),
         url: "/chat",
-        tag: `chat-${m.channel}`,
+        tag: `chat-${m.id}`,
       });
+      break;
     }
-  } else {
-    return bad("Nothing to send.");
+
+    case "file": {
+      if (!id) return bad("Nothing to send.");
+      const { data } = await supabase.from("pinned_files").select("*").eq("id", id).maybeSingle();
+      const f = data as PinnedFile | null;
+      if (!f || f.created_by !== user.id) return bad("That file was not found.", 404);
+      notes = sameNote(others, {
+        title: `${myName} added a file`,
+        body: clip(f.label),
+        url: "/files",
+        tag: `file-${f.id}`,
+      });
+      break;
+    }
+
+    case "checkin": {
+      if (!id) return bad("Nothing to send.");
+      const { data } = await supabase.from("cos_notes").select("*").eq("id", id).eq("kind", "checkin").maybeSingle();
+      const n = data as CosNote | null;
+      if (!n || n.user_id !== user.id) return bad("That check-in was not found.", 404);
+      const status = n.status ? ` (${CHECKIN_STATUS[n.status] ?? n.status})` : "";
+      notes = sameNote(others, {
+        title: `${myName} logged a check-in${n.partner ? ` for ${n.partner}` : ""}${status}`,
+        body: clip(n.body || n.next_step || "Open Chief of Staff to read it."),
+        url: "/cos",
+        tag: `checkin-${n.id}`,
+      });
+      break;
+    }
+
+    case "decision": {
+      if (!id) return bad("Nothing to send.");
+      const { data } = await supabase.from("cos_decisions").select("*").eq("id", id).maybeSingle();
+      const d = data as CosDecision | null;
+      if (!d || d.created_by.toLowerCase() !== me) return bad("That decision was not found.", 404);
+      notes = sameNote(others, {
+        title: `${myName} logged a decision`,
+        body: clip(d.title),
+        url: "/cos",
+        tag: `decision-${d.id}`,
+      });
+      break;
+    }
+
+    case "test":
+      notes = sameNote([me], {
+        title: "Sage Mentors",
+        body: "Sage Mentors is working! Lock-screen alerts are active.",
+        url: "/",
+        tag: `test-${Date.now()}`,
+      });
+      break;
+
+    default:
+      return bad("Nothing to send.");
   }
 
-  if (notes.size === 0) return NextResponse.json({ sent: 0 });
-
-  const { data: subs, error: subErr } = await supabase
-    .from("push_subscriptions")
-    .select("endpoint,p256dh,auth,user_email")
-    .in("user_email", [...notes.keys()]);
-  if (subErr) return bad("Could not read notification settings.", 500);
-
-  const gone: string[] = [];
-  let sent = 0;
-  await Promise.all(
-    ((subs ?? []) as PushRow[]).map(async (s) => {
-      const note = notes.get(s.user_email.toLowerCase());
-      if (!note) return;
-      try {
-        await sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(note),
-          { TTL: 60 * 60 * 24, urgency: "high" },
-        );
-        sent++;
-      } catch (e) {
-        const code = (e as { statusCode?: number }).statusCode;
-        // 404/410: the phone turned notifications off or the app was removed.
-        if (code === 404 || code === 410) gone.push(s.endpoint);
-        else console.error("push failed", code, (e as Error).message);
-      }
-    }),
-  );
-
-  if (gone.length) await supabase.from("push_subscriptions").delete().in("endpoint", gone);
-
-  return NextResponse.json({ sent });
+  try {
+    const result = await deliver(supabase, notes, new URL(request.url).origin);
+    return NextResponse.json(result);
+  } catch (e) {
+    return bad(e instanceof Error ? e.message : "Could not send notifications.", 500);
+  }
 }

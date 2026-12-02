@@ -1,15 +1,17 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
 import { isChiefEmail, nameForEmail } from "@/lib/team";
+import { claimCooldown, deliver, pushConfigured, sameNote, teammatesOf } from "@/lib/push-server";
 
 export const dynamic = "force-dynamic";
 
 const ROOM_NAME = "sage-mentors-team";
 const DAILY = "https://api.daily.co/v1";
+const CALL_ALERT_COOLDOWN_MS = 5 * 60 * 1000;
 
 /** Gets (or creates) the private team room and returns a personal join token. */
-export async function POST() {
-  const { user } = await getTeamUser();
+export async function POST(request: NextRequest) {
+  const { supabase, user } = await getTeamUser();
   if (!user) return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
 
   const key = process.env.DAILY_API_KEY;
@@ -56,6 +58,28 @@ export async function POST() {
       return NextResponse.json({ error: "Could not get you into the room. Please try again." }, { status: 502 });
     }
     const { token } = (await tokenRes.json()) as { token: string };
+
+    // Let the other partners know a call is happening. At most one alert per room every
+    // 5 minutes, so people dropping in and out don't spam everyone's phone.
+    if (pushConfigured()) {
+      try {
+        if (await claimCooldown(supabase, `video:${ROOM_NAME}`, CALL_ALERT_COOLDOWN_MS)) {
+          await deliver(
+            supabase,
+            sameNote(teammatesOf(user.email!), {
+              title: `${nameForEmail(user.email)} started a video call — tap to join`,
+              body: "The team room is open now.",
+              url: "/video?join=1",
+              tag: `video-${ROOM_NAME}`,
+            }),
+            new URL(request.url).origin,
+          );
+        }
+      } catch (e) {
+        // A failed alert must never block joining the call.
+        console.error("video push failed", (e as Error).message);
+      }
+    }
 
     return NextResponse.json({ url: room.url, token });
   } catch {

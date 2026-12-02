@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
+import { notifyCheckin } from "@/lib/push";
 import { useMe } from "@/components/providers";
 import { PARTNER_NAMES, type PartnerName } from "@/lib/team";
 import type { CheckinStatus, CosNote } from "@/lib/types";
@@ -118,6 +119,7 @@ function PartnerCard({
       return;
     }
     onSaved(data as CosNote);
+    notifyCheckin((data as CosNote).id);
     setJustSaved(true);
     setTimeout(() => setJustSaved(false), 2500);
   };

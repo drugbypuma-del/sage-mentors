@@ -12,6 +12,34 @@ export function notifyChat(id: string) {
   send({ kind: "chat", id });
 }
 
+/** Tells the other partners about a newly pinned file or doc. Fire-and-forget. */
+export function notifyFile(id: string) {
+  send({ kind: "file", id });
+}
+
+/** Tells the other partners about a new Partner Check-in. Fire-and-forget. */
+export function notifyCheckin(id: string) {
+  send({ kind: "checkin", id });
+}
+
+/** Tells the other partners about a newly logged Decision. Fire-and-forget. */
+export function notifyDecision(id: string) {
+  send({ kind: "decision", id });
+}
+
+/** Sends a test alert to this person's own devices only. Returns how many devices got it. */
+export async function sendTestPush(): Promise<number> {
+  const res = await fetch("/api/push/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ kind: "test" }),
+  });
+  const json = (await res.json().catch(() => ({}))) as { sent?: number; error?: string; skipped?: string };
+  if (!res.ok) throw new Error(json.error ?? "Could not send the test alert.");
+  if (json.skipped) throw new Error(json.skipped);
+  return json.sent ?? 0;
+}
+
 function send(payload: unknown) {
   void fetch("/api/push/send", {
     method: "POST",
@@ -47,7 +75,11 @@ function isStandalone(): boolean {
 
 export function registerServiceWorker(): Promise<ServiceWorkerRegistration> | null {
   if (!("serviceWorker" in navigator)) return null;
-  return navigator.serviceWorker.register("/sw.js", { scope: "/" });
+  // updateViaCache "none" + update() makes phones pick up a new sw.js right away.
+  return navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).then((reg) => {
+    void reg.update().catch(() => {});
+    return reg;
+  });
 }
 
 export async function currentPushState(): Promise<PushState> {

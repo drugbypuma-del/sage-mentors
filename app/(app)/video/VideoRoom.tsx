@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PhoneOff, Video } from "lucide-react";
 import { ErrorNote, PageTitle } from "@/components/ui";
 import { MeetingNotes } from "./MeetingNotes";
@@ -9,6 +9,16 @@ export function VideoRoom() {
   const [room, setRoom] = useState<{ url: string; token: string } | null>(null);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Tapping a "video call started" alert opens /video?join=1, which joins straight away.
+  const autoJoined = useRef(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("join") !== "1" || autoJoined.current) return;
+    autoJoined.current = true;
+    window.history.replaceState(null, "", "/video");
+    void join();
+  }, []);
 
   const join = async () => {
     setJoining(true);
