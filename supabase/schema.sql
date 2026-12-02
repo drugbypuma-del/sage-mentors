@@ -188,6 +188,17 @@ create table if not exists public.ai_messages (
 );
 create index if not exists ai_messages_thread_idx on public.ai_messages (thread_id, created_at);
 
+-- Web push: one row per phone/browser that turned on notifications (bell in the header).
+create table if not exists public.push_subscriptions (
+  id         uuid primary key default gen_random_uuid(),
+  user_email text not null default lower(auth.jwt() ->> 'email'),
+  endpoint   text not null unique,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_email_idx on public.push_subscriptions (user_email);
+
 -- updated_at triggers
 drop trigger if exists ai_threads_updated_at on public.ai_threads;
 create trigger ai_threads_updated_at before update on public.ai_threads
@@ -218,17 +229,19 @@ alter table public.cos_notes      enable row level security;
 alter table public.ai_threads     enable row level security;
 alter table public.ai_messages    enable row level security;
 alter table public.cos_decisions  enable row level security;
+alter table public.push_subscriptions enable row level security;
 
 -- Nobody signed out sees anything.
 revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
   public.meeting_notes, public.cos_priorities, public.cos_notes,
-  public.ai_threads, public.ai_messages, public.cos_decisions from anon;
+  public.ai_threads, public.ai_messages, public.cos_decisions, public.push_subscriptions from anon;
 grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
   public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes,
   public.ai_threads, public.ai_messages to authenticated;
 -- Decisions are locked once logged: no update grant.
 revoke update on public.cos_decisions from authenticated;
 grant select, insert, delete on public.cos_decisions to authenticated;
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
 
 -- profiles: team can see each other; you can only write your own row.
 drop policy if exists "team reads profiles" on public.profiles;
@@ -344,6 +357,24 @@ create policy "delete messages in own ai threads" on public.ai_messages
       where t.id = thread_id and t.created_by = lower(auth.jwt() ->> 'email')
     )
   );
+
+-- Push subscriptions: you save devices as yourself; any partner can read them to
+-- send a push to teammates, and remove ones the push service says are gone.
+drop policy if exists "team reads push subscriptions" on public.push_subscriptions;
+create policy "team reads push subscriptions" on public.push_subscriptions
+  for select to authenticated using (public.is_team_member());
+drop policy if exists "member saves own push subscription" on public.push_subscriptions;
+create policy "member saves own push subscription" on public.push_subscriptions
+  for insert to authenticated
+  with check (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "member updates push subscription" on public.push_subscriptions;
+create policy "member updates push subscription" on public.push_subscriptions
+  for update to authenticated
+  using (public.is_team_member())
+  with check (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'));
+drop policy if exists "team removes push subscriptions" on public.push_subscriptions;
+create policy "team removes push subscriptions" on public.push_subscriptions
+  for delete to authenticated using (public.is_team_member());
 
 -- ----------------------------------------------------------------------------
 -- Realtime: live updates for team tables.

@@ -7,6 +7,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { EVERYONE, MEMBER_NAMES, expandAssignee, isAssigneeChoice } from "@/lib/team";
 import type { DraftTask } from "@/lib/types";
 import { ErrorNote } from "@/components/ui";
+import { notifyTasks } from "@/lib/push";
 
 /** Shows AI-suggested tasks so you can fix them, then adds them to the Action Board. */
 export function TaskPreview({ initial, source }: { initial: DraftTask[]; source: "ai" | "meeting" | "chief" }) {
@@ -52,10 +53,13 @@ export function TaskPreview({ initial, source }: { initial: DraftTask[]; source:
     if (!rows.length) return;
     setSaving(true);
     setError(null);
-    const { error } = await getSupabase().from("tasks").insert(rows);
+    const { data, error } = await getSupabase().from("tasks").insert(rows).select("id");
     setSaving(false);
     if (error) setError("Could not add the tasks. Please try again.");
-    else setAdded(rows.length);
+    else {
+      setAdded(rows.length);
+      notifyTasks((data ?? []).map((t: { id: string }) => t.id));
+    }
   };
 
   return (

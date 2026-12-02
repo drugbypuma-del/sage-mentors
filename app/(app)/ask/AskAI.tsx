@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Bot, Check, ListChecks, Lock, MessageCircle, MessagesSquare, Send, Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
+import { notifyChat } from "@/lib/push";
 import { askAI } from "@/lib/ai-client";
 import { AI_MODELS, DEFAULT_MODEL, isAIModelId, modelLabel, type AIModelId } from "@/lib/ai-models";
 import type { AIMessage, AIThread, AIThreadVisibility, DraftTask } from "@/lib/types";
@@ -315,8 +316,13 @@ export function AskAI() {
   const postToGeneral = async (m: AIMessage) => {
     setPosted((p) => ({ ...p, [m.id]: "posting" }));
     const body = `From Ask AI (${m.model_label ?? "AI"}):\n\n${m.content}`.slice(0, 4000);
-    const { error } = await sb.from("messages").insert({ channel: "general", body, user_id: me.id });
+    const { data, error } = await sb
+      .from("messages")
+      .insert({ channel: "general", body, user_id: me.id })
+      .select("id")
+      .single();
     setPosted((p) => ({ ...p, [m.id]: error ? "error" : "done" }));
+    if (!error && data) notifyChat((data as { id: string }).id);
   };
 
   const toTasks = async (m: AIMessage) => {

@@ -11,6 +11,7 @@ import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
 import { Avatar, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 import { Composer } from "./Composer";
+import { notifyChat } from "@/lib/push";
 
 export function ChatRoom() {
   const me = useMe();
@@ -126,6 +127,7 @@ export function ChatRoom() {
       .single();
     if (error || !data) throw new Error("Message did not send. Please try again.");
     const m = data as Message;
+    notifyChat(m.id);
     setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
   };
 

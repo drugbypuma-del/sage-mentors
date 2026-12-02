@@ -13,6 +13,8 @@ export const metadata: Metadata = {
   title: { default: "Sage Mentors", template: "%s · Sage Mentors" },
   description: "The Sage Mentors team workspace.",
   robots: { index: false, follow: false },
+  appleWebApp: { capable: true, title: "Sage Mentors", statusBarStyle: "default" },
+  icons: { apple: "/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

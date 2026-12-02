@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, Brain, Lightbulb, ListChecks, Sparkles, Target, Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
+import { notifyTasks } from "@/lib/push";
 import { askAI } from "@/lib/ai-client";
 import { useMe } from "@/components/providers";
 import type { CosNote, OrganizedDump } from "@/lib/types";
@@ -120,9 +121,16 @@ export function BrainDump({
   };
 
   const toBoard = async (item: string) => {
-    const { error } = await sb.from("tasks").insert({ title: item.slice(0, 300), assignee: "Dario", source: "chief" });
+    const { data, error } = await sb
+      .from("tasks")
+      .insert({ title: item.slice(0, 300), assignee: "Dario", source: "chief" })
+      .select("id")
+      .single();
     if (error) setError("Could not add it to the Action Board.");
-    else setUsed((s) => new Set(s).add(`board:${item}`));
+    else {
+      setUsed((s) => new Set(s).add(`board:${item}`));
+      if (data) notifyTasks([(data as { id: string }).id]);
+    }
   };
 
   const toTop = (item: string) => {

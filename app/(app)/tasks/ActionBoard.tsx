@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, ListChecks, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
+import { notifyTasks } from "@/lib/push";
 import {
   EVERYONE,
   MEMBER_NAMES,
@@ -102,6 +103,7 @@ export function ActionBoard() {
       return;
     }
     const added = data as Task[];
+    notifyTasks(added.map((t) => t.id));
     setTasks((list) => [...list, ...added.filter((t) => !list.some((x) => x.id === t.id))]);
     setTitle("");
     setDue("");

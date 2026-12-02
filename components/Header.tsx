@@ -6,6 +6,7 @@ import { Briefcase, House, Leaf, LogOut, Sparkles, Users } from "lucide-react";
 import { useFocusMode, useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
 import { Avatar } from "@/components/ui";
+import { PushBell } from "@/components/PushBell";
 
 // Visual pills stay small, but an invisible strip above and below keeps every tap target 44px tall.
 const HIT = "relative before:absolute before:inset-x-0 before:-inset-y-1.5 before:content-['']";
@@ -93,6 +94,7 @@ export function Header() {
             </span>
           </button>
 
+          <PushBell />
           <Avatar name={me.name} size="sm" />
           <form action="/auth/signout" method="post">
             <button
