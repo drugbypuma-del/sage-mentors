@@ -25,6 +25,9 @@
 }
 
 html {
+  max-width: 100%;
+  /* clip (not hidden) stops sideways drift without breaking sticky headers. */
+  overflow-x: clip;
   background: var(--color-paper);
   color: var(--color-ink);
 }
@@ -34,6 +37,15 @@ body {
   font-size: 1.0625rem;
   letter-spacing: 0.01em;
   word-spacing: 0.04em;
+}
+
+/* Phones zoom in when a form field's text is under 16px. Keep them at 16px on small screens. */
+@media (max-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* Comfortable reading width for text blocks */

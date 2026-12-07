@@ -156,7 +156,7 @@ export function ActionBoard() {
               id="new-who"
               value={assignee}
               onChange={(e) => setAssignee(isAssigneeChoice(e.target.value) ? e.target.value : "")}
-              className="min-h-11 w-full rounded-xl border border-line bg-paper px-2.5 text-sm font-bold"
+              className="min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-2.5 text-sm font-bold"
             >
               <option value={EVERYONE}>Who: Everyone</option>
               <option value="">Who: Anyone</option>
@@ -190,9 +190,7 @@ export function ActionBoard() {
         </button>
       </form>
 
-      <div
-        className="-mx-1 mb-5 flex flex-nowrap gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]"
-        role="group"
+      <div className="mb-5 flex flex-wrap gap-1.5" role="group"
         aria-label="Show tasks for"
       >
         {(["all", ...MEMBER_NAMES] as const).map((n) => (
@@ -200,7 +198,7 @@ export function ActionBoard() {
             key={n}
             onClick={() => setFilter(n)}
             aria-pressed={filter === n}
-            className={`min-h-10 shrink-0 whitespace-nowrap rounded-full border-2 px-3 text-sm font-bold ${
+            className={`whitespace-nowrap rounded-full border-2 px-2.5 py-1 text-xs font-medium ${
               filter === n ? "border-tasks bg-tasks-soft text-tasks" : "border-line bg-card hover:border-tasks"
             }`}
           >

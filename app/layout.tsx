@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: focusScript }} />
       </head>
-      <body className="min-h-screen bg-paper font-sans text-ink antialiased">{children}</body>
+      <body className="min-h-screen max-w-full overflow-x-clip bg-paper font-sans text-ink antialiased">{children}</body>
     </html>
   );
 }
