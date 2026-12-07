@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, Brain, Radar, RefreshCw, ScrollText, Target, Users } from "lucide-react";
+import { Activity, Brain, ListChecks, RefreshCw, ScrollText, Target, Users } from "lucide-react";
 import { MEMBER_NAMES, type PartnerName } from "@/lib/team";
 import type { CheckinStatus } from "@/lib/types";
 import { timeAgo } from "@/lib/dates";
@@ -67,7 +67,7 @@ export function ChiefOfStaff() {
   const needHelp = preview.partners.filter((p) => preview.checkins[p]?.status === "needs_help").length;
   const anyCheckin = preview.partners.some((p) => preview.checkins[p]);
 
-  // Card 5: Radar
+  // Card 5: Action Board (open/due per partner)
   const totalOpen = MEMBER_NAMES.reduce((n, m) => n + preview.radar[m].open, 0);
   const totalDue = MEMBER_NAMES.reduce((n, m) => n + preview.radar[m].due, 0);
 
@@ -161,8 +161,8 @@ export function ChiefOfStaff() {
         <GridCard
           href="/tasks"
           tone="tasks"
-          icon={Radar}
-          title="Team Radar"
+          icon={ListChecks}
+          title="Action Board"
           line={
             !preview.loaded ? (
               "Loading…"
