@@ -202,9 +202,9 @@ export function FilesBoard() {
         {pinsLoading ? (
           <Spinner label="Loading pinned docs…" />
         ) : sortedPins.length === 0 ? (
-          <p className="mb-4 text-ink-soft">Nothing pinned yet. Add your first key doc below.</p>
+          <p className="text-ink-soft">Nothing pinned yet. Tap Pin on a file in the Drive folder below, or add an external link at the bottom.</p>
         ) : (
-          <ul className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {sortedPins.map((p) => {
               const Icon = KIND_ICON[p.kind];
               return (
@@ -218,7 +218,7 @@ export function FilesBoard() {
                         href={p.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="block break-words text-lg font-bold hover:underline"
+                        className="block break-words text-lg font-bold leading-snug [hyphens:none] hover:underline"
                       >
                         {p.label}
                       </a>
@@ -232,7 +232,7 @@ export function FilesBoard() {
                       <BadgeCheck size={16} aria-hidden /> [APPROVED]
                     </span>
                   )}
-                  <div className="mt-3 flex flex-wrap gap-1 text-sm">
+                  <div className="-ml-2 mt-auto flex flex-wrap gap-1 pt-3 text-sm">
                     <a
                       href={p.url}
                       target="_blank"
@@ -260,55 +260,9 @@ export function FilesBoard() {
           </ul>
         )}
 
-        <Card>
-          <form onSubmit={submit} className="flex flex-col gap-3 md:flex-row md:items-end">
-            <div className="md:w-64">
-              <label htmlFor="pin-label" className="mb-1 block font-bold">
-                Name it
-              </label>
-              <input
-                id="pin-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                maxLength={200}
-                placeholder="Example: Spring program plan"
-                className="min-h-12 w-full rounded-xl border border-line bg-paper px-3 focus:border-files focus:outline-none"
-              />
-            </div>
-            <div className="flex-1">
-              <label htmlFor="pin-url" className="mb-1 block font-bold">
-                Paste the link
-              </label>
-              <input
-                id="pin-url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                inputMode="url"
-                placeholder="https://docs.google.com/…"
-                className="min-h-12 w-full rounded-xl border border-line bg-paper px-3 focus:border-files focus:outline-none"
-              />
-            </div>
-            <label className="flex min-h-12 items-center gap-2 font-bold">
-              <input
-                type="checkbox"
-                checked={approved}
-                onChange={(e) => setApproved(e.target.checked)}
-                className="h-5 w-5 accent-[#047857]"
-              />
-              Approved
-            </label>
-            <button
-              type="submit"
-              disabled={saving || !label.trim() || !url.trim()}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-files px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
-            >
-              <Plus size={18} aria-hidden /> {saving ? "Pinning…" : "Pin it"}
-            </button>
-          </form>
-        </Card>
       </section>
 
-      <section aria-labelledby="drive-title">
+      <section aria-labelledby="drive-title" className="mb-10">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <h2 id="drive-title" className="text-2xl font-bold">
             Our Google Drive folder
@@ -362,16 +316,18 @@ export function FilesBoard() {
                 const Icon = KIND_ICON[kind];
                 const pinned = pinnedDriveIds.has(f.id);
                 return (
-                  <li key={f.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <Icon size={22} className="shrink-0 text-files" aria-hidden />
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words font-bold">{f.name}</p>
-                      <p className="text-sm text-ink-soft">
-                        {KIND_LABEL[kind] === "Link" ? "File" : KIND_LABEL[kind]}
-                        {f.modifiedTime && ` · changed ${timeAgo(f.modifiedTime)}`}
-                      </p>
+                  <li key={f.id} className="px-4 py-3">
+                    <div className="flex items-start gap-3">
+                      <Icon size={22} className="mt-0.5 shrink-0 text-files" aria-hidden />
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-bold leading-snug">{f.name}</p>
+                        <p className="text-sm text-ink-soft">
+                          {KIND_LABEL[kind] === "Link" ? "File" : KIND_LABEL[kind]}
+                          {f.modifiedTime && ` · changed ${timeAgo(f.modifiedTime)}`}
+                        </p>
+                      </div>
                     </div>
-                    <div className="flex gap-1 text-sm">
+                    <div className="mt-1.5 flex flex-wrap gap-1 pl-7 text-sm">
                       {f.webViewLink && (
                         <a
                           href={f.webViewLink}
@@ -399,6 +355,61 @@ export function FilesBoard() {
               })}
             </ul>
           ))}
+      </section>
+
+      <section aria-labelledby="external-title">
+        <h2 id="external-title" className="text-2xl font-bold">
+          Pin an external link
+        </h2>
+        <p className="mb-3 text-ink-soft">For links outside our shared Drive folder. Drive files can be pinned straight from the list above.</p>
+        <Card>
+          <form onSubmit={submit} className="grid gap-3 md:grid-cols-[16rem_minmax(0,1fr)]">
+            <div>
+              <label htmlFor="pin-label" className="mb-1 block font-bold">
+                Name it
+              </label>
+              <input
+                id="pin-label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                maxLength={200}
+                placeholder="Example: Spring program plan"
+                className="min-h-12 w-full rounded-xl border border-line bg-paper px-3 focus:border-files focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="pin-url" className="mb-1 block font-bold">
+                Paste the link
+              </label>
+              <input
+                id="pin-url"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                inputMode="url"
+                placeholder="https://docs.google.com/…"
+                className="min-h-12 w-full rounded-xl border border-line bg-paper px-3 focus:border-files focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-3 md:col-span-2">
+              <button
+                type="submit"
+                disabled={saving || !label.trim() || !url.trim()}
+                className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-files px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+              >
+                <Plus size={18} aria-hidden /> {saving ? "Pinning…" : "Pin it"}
+              </button>
+              <label className="flex min-h-12 items-center gap-2 font-bold">
+                <input
+                  type="checkbox"
+                  checked={approved}
+                  onChange={(e) => setApproved(e.target.checked)}
+                  className="h-5 w-5 accent-[#047857]"
+                />
+                Approved
+              </label>
+            </div>
+          </form>
+        </Card>
       </section>
     </>
   );

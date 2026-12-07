@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
 import { TEAM, nameForEmail } from "@/lib/team";
 import { clip, deliver, pushConfigured, sameNote, teammatesOf, type PushNote } from "@/lib/push-server";
-import type { CosDecision, CosNote, Message, PinnedFile, Task } from "@/lib/types";
+import type { AIThread, CosDecision, CosNote, Message, PinnedFile, Task } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +26,7 @@ const CHECKIN_STATUS: Record<string, string> = {
  *   { kind: "file",     id }   → the other 3 partners hear about a newly pinned file
  *   { kind: "checkin",  id }   → the other 3 partners hear about a Partner Check-in
  *   { kind: "decision", id }   → the other 3 partners hear about a logged Decision
+ *   { kind: "ai_thread", id }  → the other 3 partners hear about a new Team Ask AI chat
  *   { kind: "test" }           → only the sender's own devices get a test alert
  * Video call alerts are sent by /api/daily itself when someone joins.
  */
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       const m = data as Message | null;
       if (!m || m.author_email.toLowerCase() !== me) return bad("That message was not found.", 404);
       notes = sameNote(others, {
-        title: `${myName} in #${m.channel}${m.parent_id ? " (thread reply)" : ""}`,
+        title: `${myName} in #${m.channel}${m.parent_id ? " (thread reply)" : ""}: ${clip(m.body, 60)}`,
         body: clip(m.body),
         url: "/chat",
         tag: `chat-${m.id}`,
@@ -120,6 +121,20 @@ export async function POST(request: NextRequest) {
         body: clip(d.title),
         url: "/cos",
         tag: `decision-${d.id}`,
+      });
+      break;
+    }
+
+    case "ai_thread": {
+      if (!id) return bad("Nothing to send.");
+      const { data } = await supabase.from("ai_threads").select("*").eq("id", id).maybeSingle();
+      const t = data as AIThread | null;
+      if (!t || t.visibility !== "team" || t.created_by.toLowerCase() !== me) return bad("That chat was not found.", 404);
+      notes = sameNote(others, {
+        title: `${myName} started a team AI chat`,
+        body: clip(t.title),
+        url: "/ask",
+        tag: `ai-thread-${t.id}`,
       });
       break;
     }

@@ -8,8 +8,8 @@ import { Spinner } from "@/components/ui";
 
 export function ThreadSidebar({
   meEmail,
-  teamThreads,
-  myThreads,
+  mode,
+  threads,
   loading,
   activeId,
   onOpen,
@@ -17,8 +17,8 @@ export function ThreadSidebar({
   onDelete,
 }: {
   meEmail: string;
-  teamThreads: AIThread[];
-  myThreads: AIThread[];
+  mode: AIThreadVisibility;
+  threads: AIThread[];
   loading: boolean;
   activeId: string | null;
   onOpen: (t: AIThread) => void;
@@ -27,11 +27,11 @@ export function ThreadSidebar({
 }) {
   const [picking, setPicking] = useState(false);
   const [title, setTitle] = useState("");
-  const [visibility, setVisibility] = useState<AIThreadVisibility>("personal");
+  const team = mode === "team";
 
   const start = (e: React.FormEvent) => {
     e.preventDefault();
-    onNew(title.trim(), visibility);
+    onNew(title.trim(), mode);
     setTitle("");
     setPicking(false);
   };
@@ -41,7 +41,7 @@ export function ThreadSidebar({
       {picking ? (
         <form onSubmit={start} className="space-y-3 rounded-2xl border-2 border-ai bg-card p-3">
           <div className="flex items-center">
-            <h2 className="font-bold">New chat</h2>
+            <h2 className="font-bold">{team ? "New team chat" : "New personal chat"}</h2>
             <button
               type="button"
               onClick={() => setPicking(false)}
@@ -65,34 +65,10 @@ export function ThreadSidebar({
               className="min-h-11 w-full rounded-lg border border-line bg-paper px-3 focus:border-ai focus:outline-none"
             />
           </div>
-          <fieldset>
-            <legend className="mb-1 text-sm font-bold">Who can see it?</legend>
-            <div className="grid gap-2">
-              {(
-                [
-                  { id: "personal", label: "Just me (Personal)", icon: Lock },
-                  { id: "team", label: "All 4 of us (Shared)", icon: Users },
-                ] as const
-              ).map((o) => (
-                <label
-                  key={o.id}
-                  className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border-2 px-3 font-bold ${
-                    visibility === o.id ? "border-ai bg-ai-soft text-ai" : "border-line hover:border-ai"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="visibility"
-                    value={o.id}
-                    checked={visibility === o.id}
-                    onChange={() => setVisibility(o.id)}
-                    className="sr-only"
-                  />
-                  <o.icon size={16} aria-hidden /> {o.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <p className="flex items-center gap-1.5 text-sm text-ink-soft">
+            {team ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
+            {team ? "All 4 of us can see and continue it." : "Only you can see it."}
+          </p>
           <button type="submit" className="min-h-11 w-full rounded-xl bg-ai font-bold text-white hover:opacity-90">
             Start chat
           </button>
@@ -111,23 +87,13 @@ export function ThreadSidebar({
       ) : (
         <>
           <ThreadGroup
-            title="Shared Research (Team)"
-            icon={Users}
-            empty="No shared research yet."
-            threads={teamThreads}
+            title={team ? `Team chats (${threads.length})` : `My chats (${threads.length})`}
+            icon={team ? Users : Lock}
+            empty={team ? "No team chats yet. Start one and everyone gets a heads-up." : "No personal chats yet."}
+            threads={threads}
             activeId={activeId}
             meEmail={meEmail}
-            showAuthor
-            onOpen={onOpen}
-            onDelete={onDelete}
-          />
-          <ThreadGroup
-            title="My Chats (Personal)"
-            icon={Lock}
-            empty="No personal chats yet."
-            threads={myThreads}
-            activeId={activeId}
-            meEmail={meEmail}
+            showAuthor={team}
             onOpen={onOpen}
             onDelete={onDelete}
           />
@@ -179,7 +145,7 @@ function ThreadGroup({
                 >
                   <span className={`block truncate font-bold ${active ? "text-ai" : ""}`}>{t.title}</span>
                   <span className="block truncate text-xs text-ink-soft">
-                    {showAuthor && `${t.created_by_name ?? "Teammate"} · `}
+                    {showAuthor && `Started by ${mine ? "you" : (t.created_by_name ?? "Teammate")} · `}
                     {timeAgo(t.updated_at)}
                   </span>
                 </button>

@@ -18,15 +18,18 @@ export function PageTitle({
 }) {
   const t = TONES[tone];
   return (
-    <div className="mb-6 flex flex-wrap items-center gap-4">
-      <div className={`calm-plain flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${t.soft} ${t.ink}`}>
-        <Icon size={28} aria-hidden />
+    <div className="mb-6">
+      <div className="flex w-full items-center gap-4">
+        <div className={`calm-plain flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl ${t.soft} ${t.ink}`}>
+          <Icon size={28} aria-hidden />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-3xl font-bold leading-tight">{title}</h1>
+          <p className="readable text-ink-soft">{line}</p>
+        </div>
       </div>
-      <div className="min-w-0 flex-1">
-        <h1 className="text-3xl font-bold leading-tight">{title}</h1>
-        <p className="readable text-ink-soft">{line}</p>
-      </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {/* Actions get their own row so they never squeeze the title and subtitle. */}
+      {children && <div className="mt-3 flex w-full flex-wrap gap-2">{children}</div>}
     </div>
   );
 }

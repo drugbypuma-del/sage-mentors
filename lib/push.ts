@@ -27,6 +27,11 @@ export function notifyDecision(id: string) {
   send({ kind: "decision", id });
 }
 
+/** Tells the other partners about a new shared (Team) Ask AI chat. Fire-and-forget. */
+export function notifyAiThread(id: string) {
+  send({ kind: "ai_thread", id });
+}
+
 /** Sends a test alert to this person's own devices only. Returns how many devices got it. */
 export async function sendTestPush(): Promise<number> {
   const res = await fetch("/api/push/send", {

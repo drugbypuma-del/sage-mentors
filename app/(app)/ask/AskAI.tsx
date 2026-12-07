@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Bot, Check, ListChecks, Lock, MessageCircle, MessagesSquare, Send, Users } from "lucide-react";
+import { ArrowLeft, Bot, Check, ListChecks, Lock, MessageCircle, MessagesSquare, Plus, Send, Users } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
-import { notifyChat } from "@/lib/push";
+import { notifyAiThread, notifyChat } from "@/lib/push";
 import { askAI } from "@/lib/ai-client";
 import { AI_MODELS, DEFAULT_MODEL, isAIModelId, modelLabel, type AIModelId } from "@/lib/ai-models";
 import type { AIMessage, AIThread, AIThreadVisibility, DraftTask } from "@/lib/types";
@@ -30,6 +30,7 @@ interface Draft {
 
 const LAST_THREAD_KEY = "sm-ask-thread";
 const MODEL_KEY = "sm-ask-model";
+const MODE_KEY = "sm-ask-mode";
 
 const EXAMPLES = [
   "Brainstorm 5 fun icebreakers for a group of 15-year-olds",
@@ -67,6 +68,8 @@ export function AskAI() {
   const [messages, setMessages] = useState<AIMessage[]>([]);
   const [msgsLoading, setMsgsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Personal = only my private chats. Team = shared chats all 4 partners can open.
+  const [mode, setMode] = useState<AIThreadVisibility>("personal");
 
   const [input, setInput] = useState("");
   const [model, setModel] = useState<AIModelId>(DEFAULT_MODEL);
@@ -82,10 +85,12 @@ export function AskAI() {
   const active = useMemo(() => threads.find((t) => t.id === activeId) ?? null, [threads, activeId]);
   const visibility: AIThreadVisibility = active ? active.visibility : draft.visibility;
   const isShared = visibility === "team";
-  const teamThreads = useMemo(() => threads.filter((t) => t.visibility === "team"), [threads]);
-  const myThreads = useMemo(
-    () => threads.filter((t) => t.visibility === "personal" && t.created_by.toLowerCase() === me.email),
-    [threads, me.email],
+  const shownThreads = useMemo(
+    () =>
+      mode === "team"
+        ? threads.filter((t) => t.visibility === "team")
+        : threads.filter((t) => t.visibility === "personal" && t.created_by.toLowerCase() === me.email),
+    [threads, mode, me.email],
   );
 
   const loadThreads = useCallback(async () => {
@@ -100,6 +105,7 @@ export function AskAI() {
     async (t: AIThread) => {
       activeRef.current = t.id;
       setActiveId(t.id);
+      setMode(t.visibility);
       setSidebarOpen(false);
       setError(null);
       setPosted({});
@@ -129,6 +135,11 @@ export function AskAI() {
     let lastId: string | null = null;
     try {
       lastId = localStorage.getItem(LAST_THREAD_KEY);
+      const savedMode = localStorage.getItem(MODE_KEY);
+      if (savedMode === "team" || savedMode === "personal") {
+        setMode(savedMode);
+        setDraft({ title: "", visibility: savedMode });
+      }
       const m = localStorage.getItem(MODEL_KEY);
       if (isAIModelId(m)) setModel(m);
     } catch {
@@ -175,6 +186,7 @@ export function AskAI() {
     activeRef.current = null;
     setActiveId(null);
     setDraft({ title, visibility: vis });
+    setMode(vis);
     setMessages([]);
     setPosted({});
     setTaskStates({});
@@ -188,6 +200,17 @@ export function AskAI() {
     inputRef.current?.focus();
   };
 
+  /** Switching Personal ⇄ Team starts a fresh chat in that space and shows only its chats. */
+  const switchMode = (next: AIThreadVisibility) => {
+    if (next === mode) return;
+    try {
+      localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // ignore
+    }
+    startNew("", next);
+  };
+
   const deleteThread = async (t: AIThread) => {
     const note = t.visibility === "team" ? " Your teammates will lose it too." : "";
     if (!window.confirm(`Delete "${t.title}"? This can't be undone.${note}`)) return;
@@ -198,7 +221,7 @@ export function AskAI() {
       return;
     }
     setThreads((list) => list.filter((x) => x.id !== t.id));
-    if (activeId === t.id) startNew("", "personal");
+    if (activeId === t.id) startNew("", t.visibility);
   };
 
   const send = async () => {
@@ -262,6 +285,7 @@ export function AskAI() {
       }
       const t = data as AIThread;
       threadId = t.id;
+      if (t.visibility === "team") notifyAiThread(t.id);
       setThreads((list) => [t, ...list.filter((x) => x.id !== t.id)]);
       // Only switch to the new thread if you didn't open another chat while waiting.
       if (activeRef.current === null) {
@@ -368,7 +392,7 @@ export function AskAI() {
           aria-controls="ask-sidebar"
           className="ml-auto flex min-h-11 items-center gap-2 rounded-xl border-2 border-line bg-card px-3 font-bold hover:border-ai lg:hidden"
         >
-          <MessagesSquare size={18} aria-hidden /> {sidebarOpen ? "Hide chats" : `Chats (${teamThreads.length + myThreads.length})`}
+          <MessagesSquare size={18} aria-hidden /> {sidebarOpen ? "Hide chats" : `Chats (${shownThreads.length})`}
         </button>
       </div>
 
@@ -377,8 +401,8 @@ export function AskAI() {
           <div className="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
             <ThreadSidebar
               meEmail={me.email}
-              teamThreads={teamThreads}
-              myThreads={myThreads}
+              mode={mode}
+              threads={shownThreads}
               loading={threadsLoading}
               activeId={activeId}
               onOpen={(t) => void openThread(t)}
@@ -390,18 +414,43 @@ export function AskAI() {
 
         <div className="flex min-w-0 flex-col">
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <h2 className="min-w-0 truncate text-xl font-bold">{title}</h2>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-sm font-bold ${
-                isShared ? "bg-chat-soft text-chat" : "bg-paper text-ink-soft"
-              }`}
+            <div role="radiogroup" aria-label="Which chats" className="inline-flex rounded-full border border-line bg-paper p-1">
+              {(
+                [
+                  { id: "personal", label: "Personal", icon: Lock },
+                  { id: "team", label: "Team", icon: Users },
+                ] as const
+              ).map((o) => {
+                const on = mode === o.id;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    onClick={() => switchMode(o.id)}
+                    className={`flex min-h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-bold transition-colors ${
+                      on ? (o.id === "team" ? "bg-chat text-white" : "bg-ai text-white") : "text-ink-soft hover:text-ink"
+                    }`}
+                  >
+                    <o.icon size={14} aria-hidden /> {o.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => startNew("", mode)}
+              className="flex min-h-11 items-center gap-1.5 rounded-xl border-2 border-line bg-card px-3 text-sm font-bold hover:border-ai"
             >
-              {isShared ? <Users size={14} aria-hidden /> : <Lock size={14} aria-hidden />}
-              {isShared ? "Shared · all 4 of us can see this" : "Personal · only you"}
-            </span>
-            {active && isShared && active.created_by_name && (
-              <span className="text-sm text-ink-soft">Started by {active.created_by_name}</span>
-            )}
+              <Plus size={16} aria-hidden /> New chat
+            </button>
+            <div className="flex w-full min-w-0 items-baseline gap-2">
+              <h2 className="min-w-0 truncate text-xl font-bold">{title}</h2>
+              {active && isShared && active.created_by_name && (
+                <span className="shrink-0 text-sm text-ink-soft">Started by {active.created_by_name}</span>
+              )}
+            </div>
           </div>
 
           <section aria-label="Conversation" aria-live="polite" className="space-y-5 pb-4">
@@ -514,7 +563,7 @@ export function AskAI() {
               e.preventDefault();
               void send();
             }}
-            className="calm-flat sticky bottom-0 rounded-t-3xl border border-b-0 border-line bg-card p-4 shadow-[0_-4px_16px_rgba(31,41,51,0.06)] sm:mb-4 sm:rounded-3xl sm:border-b"
+            className="calm-flat sticky bottom-0 rounded-t-3xl border border-b-0 border-line bg-card p-3 shadow-[0_-4px_16px_rgba(31,41,51,0.06)] sm:mb-4 sm:rounded-3xl sm:border-b"
           >
             {error && (
               <div className="mb-3">
@@ -537,11 +586,15 @@ export function AskAI() {
               }}
               rows={3}
               maxLength={12000}
-              placeholder="Ask anything — brainstorm curriculum, research ideas, or draft a plan..."
-              className="w-full resize-y rounded-2xl border-2 border-line bg-paper px-4 py-3 text-lg focus:border-ai focus:outline-none"
+              placeholder={
+                isShared
+                  ? "Ask anything — the whole team will see this chat..."
+                  : "Ask anything — brainstorm curriculum, research ideas, or draft a plan..."
+              }
+              className="max-h-40 min-h-[5.5rem] w-full resize-none rounded-2xl border-2 border-line bg-paper px-4 py-2.5 text-base leading-snug focus:border-ai focus:outline-none"
             />
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <p className="calm-hide mr-auto text-xs text-ink-soft">Enter to send · Shift + Enter for a new line</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <p className="calm-hide mr-auto hidden sm:block text-xs text-ink-soft">Enter to send · Shift + Enter for a new line</p>
               <label htmlFor="ask-model" className="sr-only">
                 AI model
               </label>
@@ -549,7 +602,7 @@ export function AskAI() {
                 id="ask-model"
                 value={model}
                 onChange={(e) => isAIModelId(e.target.value) && pickModel(e.target.value)}
-                className="min-h-12 flex-1 rounded-xl border-2 border-line bg-card px-3 font-bold sm:flex-none"
+                className="min-h-11 min-w-0 flex-1 rounded-xl border-2 border-line bg-card px-3 font-bold sm:flex-none"
               >
                 {AI_MODELS.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -560,7 +613,7 @@ export function AskAI() {
               <button
                 type="submit"
                 disabled={busy || msgsLoading || !input.trim()}
-                className="flex min-h-12 items-center gap-2 rounded-xl bg-ai px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+                className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-ai px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
               >
                 <Send size={18} aria-hidden /> Send
               </button>
