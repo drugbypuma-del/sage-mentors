@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Briefcase, Leaf, LogOut, Sparkles, Users } from "lucide-react";
+import { Briefcase, House, Leaf, LogOut, Sparkles } from "lucide-react";
 import { useFocusMode, useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
 import { Avatar } from "@/components/ui";
@@ -27,7 +27,7 @@ export function Header() {
   return (
     <header className="calm-flat sticky top-0 z-40 border-b border-line bg-card/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-3 sm:px-6">
-        {/* Left: Team | CoS */}
+        {/* Left: Home | Chief of Staff */}
         <div className="flex min-w-0 items-center gap-3">
           <span className="calm-hide hidden items-center gap-2 font-bold lg:flex">
             <Leaf size={20} className="text-tasks" aria-hidden />
@@ -36,16 +36,16 @@ export function Header() {
           <nav aria-label="Workspace" className="shrink-0">
             <div className="inline-flex items-center rounded-full bg-stone-200/70 p-0.5">
               <Link href="/" aria-current={!inCos ? "page" : undefined} className={seg(!inCos)}>
-                <Users size={14} className="hidden sm:block" aria-hidden />
-                <span className="sm:hidden">Team</span>
-                <span className="hidden sm:inline">Team Space</span>
+                <House size={14} className="hidden sm:block" aria-hidden />
+                Home
               </Link>
               <Link href="/cos" aria-current={inCos ? "page" : undefined} className={seg(inCos)}>
                 <Briefcase size={14} className="hidden sm:block" aria-hidden />
-                <span className="sm:hidden" aria-hidden>
+                {/* "CoS" only on very narrow phones (under 360px); "Chief of Staff" everywhere else. */}
+                <span className="min-[360px]:hidden" aria-hidden>
                   CoS
                 </span>
-                <span className="sr-only sm:not-sr-only">Chief of Staff</span>
+                <span className="sr-only min-[360px]:not-sr-only">Chief of Staff</span>
               </Link>
             </div>
           </nav>
