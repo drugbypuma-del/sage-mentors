@@ -135,7 +135,7 @@ export function ActionBoard() {
     <>
       <PageTitle icon={ListChecks} tone="tasks" title="Action Board" line="Add a task, pick who does it, and tap the check when it's done." />
 
-      <form onSubmit={add} className="calm-flat mb-5 rounded-2xl border border-line bg-card p-3 shadow-sm">
+      <form onSubmit={add} className="calm-flat mb-5 w-full min-w-0 max-w-full rounded-2xl border border-line bg-card p-3 shadow-sm">
         <label htmlFor="new-task" className="mb-1 block text-sm font-bold">
           New task
         </label>
@@ -147,7 +147,7 @@ export function ActionBoard() {
           placeholder="Example: Book the room for Saturday"
           className="min-h-11 w-full rounded-xl border border-line bg-paper px-3 focus:border-tasks focus:outline-none"
         />
-        <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className="mt-2 grid w-full min-w-0 max-w-full grid-cols-2 gap-2">
           <div className="min-w-0">
             <label htmlFor="new-who" className="sr-only">
               Who
@@ -216,7 +216,7 @@ export function ActionBoard() {
       {loading ? (
         <Spinner label="Loading tasks…" />
       ) : (
-        <div className="grid gap-5 md:grid-cols-3">
+        <div className="grid w-full min-w-0 max-w-full grid-cols-1 gap-5 md:grid-cols-3">
           {COLUMNS.map((col) => {
             const list = byColumn[col.id];
             const shown = col.id === "done" && !showAllDone ? list.slice(0, DONE_PREVIEW) : list;
@@ -224,7 +224,7 @@ export function ActionBoard() {
               <section
                 key={col.id}
                 aria-labelledby={`col-${col.id}`}
-                className={`calm-plain rounded-2xl border border-line p-3 ${col.id === "done" ? "bg-tasks-soft/60" : "bg-paper"}`}
+                className={`calm-plain min-w-0 max-w-full rounded-2xl border border-line p-3 ${col.id === "done" ? "bg-tasks-soft/60" : "bg-paper"}`}
               >
                 <div className="mb-3 flex items-center gap-2 px-1">
                   <col.icon size={18} className="text-tasks" aria-hidden />
@@ -237,7 +237,7 @@ export function ActionBoard() {
                 {list.length === 0 ? (
                   <p className="rounded-xl border-2 border-dashed border-line px-3 py-6 text-center text-ink-soft">Nothing here.</p>
                 ) : (
-                  <ul className="space-y-2">
+                  <ul className="min-w-0 space-y-2">
                     {shown.map((t) => (
                       <TaskCard key={t.id} task={t} onMove={move} onDelete={remove} />
                     ))}
@@ -274,7 +274,7 @@ function TaskCard({
   const dueClass = due?.tone === "late" ? "font-bold text-video" : due?.tone === "soon" ? "font-bold text-files" : "text-ink-soft";
 
   return (
-    <li className="calm-flat rounded-xl border border-line bg-card p-3.5 shadow-sm">
+    <li className="calm-flat w-full min-w-0 max-w-full rounded-xl border border-line bg-card p-3.5 shadow-sm">
       <div className="flex items-start gap-3">
         <button
           onClick={() => onMove(task, done ? "todo" : "done")}

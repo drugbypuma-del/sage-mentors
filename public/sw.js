@@ -1,11 +1,20 @@
 /* Sage Mentors service worker: shows push notifications and opens the right page on tap. */
 
+// Bump this whenever phones should drop anything an older worker stored and take the new UI.
+const CACHE_NAME = "sage-mentors-v3";
+
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })(),
+  );
 });
 
 self.addEventListener("push", (event) => {

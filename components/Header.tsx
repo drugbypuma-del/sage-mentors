@@ -18,46 +18,42 @@ export function Header() {
   const ai = useAI();
   const inCos = pathname === "/cos" || pathname.startsWith("/cos/");
 
+  // Each tab owns its own background, so the active pill can never spill onto a neighbour.
   const seg = (active: boolean) =>
-    `${HIT} flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-bold sm:px-4 sm:text-sm ${
-      active ? "bg-ink text-paper" : "text-ink-soft hover:text-ink"
+    `${HIT} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium sm:px-3.5 sm:text-sm ${
+      active ? "bg-stone-900 text-white" : "text-stone-700 hover:text-stone-950"
     }`;
 
   return (
     <header className="calm-flat sticky top-0 z-40 border-b border-line bg-card/95 backdrop-blur">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2 sm:gap-3 sm:px-6">
-        {/* Left: Home */}
+        {/* Left: Home | Team | CoS */}
         <div className="flex min-w-0 items-center gap-3">
-          <Link
-            href={inCos ? "/cos" : "/"}
-            className={`${HIT} flex h-8 items-center gap-1.5 rounded-xl border-2 border-line px-2.5 text-xs font-bold hover:border-ink sm:h-10 sm:px-3 sm:text-sm`}
-          >
-            <House size={16} aria-hidden />
-            Home
-          </Link>
           <span className="calm-hide hidden items-center gap-2 font-bold lg:flex">
             <Leaf size={20} className="text-tasks" aria-hidden />
             Sage Mentors
           </span>
+          <nav aria-label="Workspace" className="shrink-0">
+            <div className="inline-flex items-center rounded-full bg-stone-200/70 p-0.5">
+              <Link href={inCos ? "/cos" : "/"} className={seg(false)}>
+                <House size={14} className="hidden sm:block" aria-hidden />
+                Home
+              </Link>
+              <Link href="/" aria-current={!inCos ? "page" : undefined} className={seg(!inCos)}>
+                <Users size={14} className="hidden sm:block" aria-hidden />
+                <span className="sm:hidden">Team</span>
+                <span className="hidden sm:inline">Team Space</span>
+              </Link>
+              <Link href="/cos" aria-current={inCos ? "page" : undefined} className={seg(inCos)}>
+                <Briefcase size={14} className="hidden sm:block" aria-hidden />
+                <span className="sm:hidden" aria-hidden>
+                  CoS
+                </span>
+                <span className="sr-only sm:not-sr-only">Chief of Staff</span>
+              </Link>
+            </div>
+          </nav>
         </div>
-
-        {/* Center: workspace toggle */}
-        <nav aria-label="Workspace" className="shrink-0">
-          <div className="inline-flex rounded-full border border-line bg-paper p-0.5 sm:border-2 sm:p-1">
-            <Link href="/" aria-current={!inCos ? "page" : undefined} className={seg(!inCos)}>
-              <Users size={14} className="hidden sm:block" aria-hidden />
-              <span className="sm:hidden">Team</span>
-              <span className="hidden sm:inline">Team Space</span>
-            </Link>
-            <Link href="/cos" aria-current={inCos ? "page" : undefined} className={seg(inCos)}>
-              <Briefcase size={14} className="hidden sm:block" aria-hidden />
-              <span className="sm:hidden" aria-hidden>
-                CoS
-              </span>
-              <span className="sr-only sm:not-sr-only">Chief of Staff</span>
-            </Link>
-          </div>
-        </nav>
 
         {/* Right: Ask Sage (tablet and up), Focus, avatar, sign out */}
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
