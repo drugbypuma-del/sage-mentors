@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BadgeCheck,
   ExternalLink,
@@ -15,6 +15,7 @@ import {
   Presentation,
   RefreshCw,
   Sheet,
+  Upload,
   type LucideIcon,
 } from "lucide-react";
 import { getSupabase, signInWithGoogle } from "@/lib/supabase/client";
@@ -85,6 +86,11 @@ export function FilesBoard() {
   const [approved, setApproved] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [upNote, setUpNote] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     sb.from("pinned_files")
       .select("*")
@@ -138,7 +144,13 @@ export function FilesBoard() {
     () => [...pins].sort((a, b) => Number(b.approved) - Number(a.approved) || a.label.localeCompare(b.label)),
     [pins],
   );
-  const pinnedDriveIds = useMemo(() => new Set(pins.map((p) => p.drive_file_id).filter(Boolean)), [pins]);
+  // Drive files already in "Pinned docs" are hidden from the folder list so nothing shows twice.
+  // A pin counts as a Drive file by its saved id, or when its link points at that file.
+  const unpinnedDrive = useMemo(() => {
+    if (drive.status !== "ok") return [];
+    const ids = new Set(pins.map((p) => p.drive_file_id).filter(Boolean));
+    return drive.files.filter((f) => !ids.has(f.id) && !pins.some((p) => p.url.includes(f.id)));
+  }, [drive, pins]);
 
   const addPin = async (row: { label: string; url: string; kind: FileKind; approved: boolean; drive_file_id?: string | null }) => {
     setError(null);
@@ -177,11 +189,45 @@ export function FilesBoard() {
     }
   };
 
+  // Unpin only removes the pin row. It never touches the Drive connection or reloads the
+  // folder: a Drive file simply reappears in the folder list below.
   const unpin = async (p: PinnedFile) => {
     if (!window.confirm(`Unpin "${p.label}"? The file itself stays where it is.`)) return;
+    setError(null);
+    setPins((list) => list.filter((x) => x.id !== p.id));
     const { error } = await sb.from("pinned_files").delete().eq("id", p.id);
-    if (error) setError("Could not unpin. Please try again.");
-    else setPins((list) => list.filter((x) => x.id !== p.id));
+    if (error) {
+      setPins((list) => (list.some((x) => x.id === p.id) ? list : [...list, p]));
+      setError("Could not unpin. Please try again.");
+    }
+  };
+
+  const upload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!upFile || uploading) return;
+    setUploading(true);
+    setUpNote(null);
+    try {
+      const body = new FormData();
+      body.append("file", upFile);
+      const res = await fetch("/api/drive", { method: "POST", body });
+      const json = (await res.json().catch(() => ({}))) as { file?: { name: string }; error?: string; needsReconnect?: boolean };
+      if (json.needsReconnect) {
+        setDrive((d) => ({ status: "reconnect", folderUrl: "folderUrl" in d ? d.folderUrl : undefined }));
+        setUpNote({ ok: false, text: "Connect Google Drive above, then try the upload again." });
+      } else if (!res.ok || !json.file) {
+        setUpNote({ ok: false, text: json.error ?? "Could not upload. Please try again." });
+      } else {
+        setUpNote({ ok: true, text: `Uploaded "${json.file.name}" to our Drive folder.` });
+        setUpFile(null);
+        if (fileRef.current) fileRef.current.value = "";
+        void loadDrive();
+      }
+    } catch {
+      setUpNote({ ok: false, text: "Could not reach the server. Please try again." });
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -307,14 +353,15 @@ export function FilesBoard() {
         {drive.status === "error" && <ErrorNote>{drive.message}</ErrorNote>}
 
         {drive.status === "ok" &&
-          (drive.files.length === 0 ? (
-            <p className="text-ink-soft">The folder is empty.</p>
+          (unpinnedDrive.length === 0 ? (
+            <p className="text-ink-soft">
+              {drive.files.length === 0 ? "The folder is empty." : "Everything in the folder is pinned above."}
+            </p>
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card">
-              {drive.files.map((f) => {
+              {unpinnedDrive.map((f) => {
                 const kind = kindFromMime(f.mimeType);
                 const Icon = KIND_ICON[kind];
-                const pinned = pinnedDriveIds.has(f.id);
                 return (
                   <li key={f.id} className="px-4 py-3">
                     <div className="flex items-start gap-3">
@@ -340,13 +387,12 @@ export function FilesBoard() {
                       )}
                       {f.webViewLink && (
                         <button
-                          disabled={pinned}
                           onClick={() =>
                             void addPin({ label: f.name, url: f.webViewLink!, kind, approved: false, drive_file_id: f.id })
                           }
-                          className="flex min-h-10 items-center gap-1 rounded-lg px-2 font-bold text-files hover:bg-files-soft disabled:text-ink-soft disabled:hover:bg-transparent"
+                          className="flex min-h-10 items-center gap-1 rounded-lg px-2 font-bold text-files hover:bg-files-soft"
                         >
-                          <Pin size={14} aria-hidden /> {pinned ? "Pinned" : "Pin"}
+                          <Pin size={14} aria-hidden /> Pin
                         </button>
                       )}
                     </div>
@@ -355,6 +401,47 @@ export function FilesBoard() {
               })}
             </ul>
           ))}
+      </section>
+
+      <section aria-labelledby="upload-title" className="mb-8">
+        <h2 id="upload-title" className="text-2xl font-bold">
+          Upload file to Drive
+        </h2>
+        <p className="mb-3 text-ink-soft">Goes straight into our shared Drive folder. Files up to 4 MB.</p>
+        <Card>
+          <form onSubmit={upload} className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <label htmlFor="up-file" className="sr-only">
+              Choose a file
+            </label>
+            <input
+              id="up-file"
+              ref={fileRef}
+              type="file"
+              onChange={(e) => {
+                setUpFile(e.target.files?.[0] ?? null);
+                setUpNote(null);
+              }}
+              className="min-w-0 flex-1 text-sm file:mr-3 file:min-h-11 file:rounded-xl file:border file:border-line file:bg-paper file:px-3 file:font-bold"
+            />
+            <button
+              type="submit"
+              disabled={!upFile || uploading}
+              className="flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-files px-5 font-bold text-white hover:opacity-90 disabled:opacity-50"
+            >
+              <Upload size={18} aria-hidden /> {uploading ? "Uploading…" : "Upload to Drive"}
+            </button>
+          </form>
+          {upNote &&
+            (upNote.ok ? (
+              <p role="status" className="mt-3 font-bold text-tasks">
+                {upNote.text}
+              </p>
+            ) : (
+              <div className="mt-3">
+                <ErrorNote>{upNote.text}</ErrorNote>
+              </div>
+            ))}
+        </Card>
       </section>
 
       <section aria-labelledby="external-title">

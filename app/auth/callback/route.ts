@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient, DRIVE_TOKEN_COOKIE } from "@/lib/supabase/server";
 import { isAllowedEmail } from "@/lib/team";
+import { driveCookieOptions, saveRefreshToken } from "@/lib/google-drive";
 
 function safeNext(next: string | null) {
   return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
@@ -39,15 +40,13 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(`${origin}${next}`);
 
-  // Google access token for reading the shared Drive folder (lasts about 1 hour).
+  // Google access token for the shared Drive folder (lasts about 1 hour).
   if (session.provider_token) {
-    response.cookies.set(DRIVE_TOKEN_COOKIE, session.provider_token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 55 * 60,
-    });
+    response.cookies.set(DRIVE_TOKEN_COOKIE, session.provider_token, driveCookieOptions(55 * 60));
+  }
+  // Long-lived refresh token: lets the server get new access tokens, so Drive stays connected.
+  if (session.provider_refresh_token) {
+    await saveRefreshToken(supabase, user.email!, session.provider_refresh_token);
   }
 
   return response;

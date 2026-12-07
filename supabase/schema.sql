@@ -205,6 +205,14 @@ create table if not exists public.push_cooldowns (
   last_sent_at timestamptz not null default now()
 );
 
+-- Google refresh tokens: one per partner, so Shared Files stays connected to Drive.
+-- Only the owner can read or change their own row.
+create table if not exists public.google_tokens (
+  user_email    text primary key default lower(auth.jwt() ->> 'email'),
+  refresh_token text not null,
+  updated_at    timestamptz not null default now()
+);
+
 -- updated_at triggers
 drop trigger if exists ai_threads_updated_at on public.ai_threads;
 create trigger ai_threads_updated_at before update on public.ai_threads
@@ -237,11 +245,12 @@ alter table public.ai_messages    enable row level security;
 alter table public.cos_decisions  enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.push_cooldowns     enable row level security;
+alter table public.google_tokens      enable row level security;
 
 -- Nobody signed out sees anything.
 revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
   public.meeting_notes, public.cos_priorities, public.cos_notes,
-  public.ai_threads, public.ai_messages, public.cos_decisions, public.push_subscriptions, public.push_cooldowns from anon;
+  public.ai_threads, public.ai_messages, public.cos_decisions, public.push_subscriptions, public.push_cooldowns, public.google_tokens from anon;
 grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
   public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes,
   public.ai_threads, public.ai_messages to authenticated;
@@ -250,6 +259,7 @@ revoke update on public.cos_decisions from authenticated;
 grant select, insert, delete on public.cos_decisions to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 grant select, insert, update on public.push_cooldowns to authenticated;
+grant select, insert, update, delete on public.google_tokens to authenticated;
 
 -- profiles: team can see each other; you can only write your own row.
 drop policy if exists "team reads profiles" on public.profiles;
@@ -387,6 +397,12 @@ create policy "team removes push subscriptions" on public.push_subscriptions
 drop policy if exists "team manages push cooldowns" on public.push_cooldowns;
 create policy "team manages push cooldowns" on public.push_cooldowns
   for all to authenticated using (public.is_team_member()) with check (public.is_team_member());
+
+drop policy if exists "own google token" on public.google_tokens;
+create policy "own google token" on public.google_tokens
+  for all to authenticated
+  using (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'));
 
 -- ----------------------------------------------------------------------------
 -- Realtime: live updates for team tables.

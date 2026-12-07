@@ -14,15 +14,19 @@ export function getSupabase(): SupabaseClient {
   return client;
 }
 
-/** Starts Google sign-in. Also asks for read-only Drive access for Shared Files. */
+/**
+ * Starts Google sign-in. Also asks for Drive access (list + upload to our shared folder).
+ * access_type=offline + prompt=consent makes Google return a refresh token, so the
+ * server can keep Drive connected instead of asking again every hour.
+ */
 export async function signInWithGoogle(next = "/") {
   const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
   return getSupabase().auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo,
-      scopes: "https://www.googleapis.com/auth/drive.readonly",
-      queryParams: { prompt: "select_account" },
+      scopes: "https://www.googleapis.com/auth/drive",
+      queryParams: { prompt: "consent select_account", access_type: "offline" },
     },
   });
 }
