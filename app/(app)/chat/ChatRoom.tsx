@@ -11,6 +11,7 @@ import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
 import { Avatar, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 import { Composer } from "./Composer";
+import { ShareButton } from "@/components/ShareButton";
 import { notifyChat } from "@/lib/push";
 
 export function ChatRoom() {
@@ -151,6 +152,13 @@ export function ChatRoom() {
         >
           <Sparkles size={18} aria-hidden /> Sum up #{current.label}
         </button>
+        <ShareButton
+          label="Share channel"
+          title={`#${current.label} · Sage Team Chat`}
+          text={`Join the #${current.label} topic in Sage Team Chat: ${current.hint}`}
+          url="/chat"
+          className="flex min-h-11 items-center gap-2 rounded-xl border-2 border-line bg-card px-4 font-bold text-chat hover:border-chat"
+        />
       </PageTitle>
 
       <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
@@ -285,6 +293,12 @@ function MessageRow({
               {replyCount && replyCount > 0 ? `${replyCount} ${replyCount === 1 ? "reply" : "replies"}` : "Reply"}
             </button>
           )}
+          <ShareButton
+            compact
+            title={`${name} in Sage Team Chat`}
+            text={`${name} (#${m.channel}): ${m.body}`}
+            url="/chat"
+          />
           {mine && (
             <button
               onClick={onDelete}

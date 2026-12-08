@@ -15,7 +15,8 @@ export function getSupabase(): SupabaseClient {
 }
 
 /**
- * Starts Google sign-in. Also asks for Drive access (list + upload to our shared folder).
+ * Starts Google sign-in. Also asks for Drive access (list + upload to our shared folder)
+ * and Calendar events access (so scheduling sends real invites from your own Gmail).
  * access_type=offline + prompt=consent makes Google return a refresh token, so the
  * server can keep Drive connected instead of asking again every hour.
  */
@@ -25,7 +26,7 @@ export async function signInWithGoogle(next = "/") {
     provider: "google",
     options: {
       redirectTo,
-      scopes: "https://www.googleapis.com/auth/drive",
+      scopes: "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events",
       queryParams: { prompt: "consent select_account", access_type: "offline" },
     },
   });

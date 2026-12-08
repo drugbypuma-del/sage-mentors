@@ -83,7 +83,19 @@ export async function getDriveToken(
 ): Promise<DriveToken | null> {
   const team = await teamWideToken();
   if (team) return { token: team };
+  return getPersonalGoogleToken(supabase, email, opts);
+}
 
+/**
+ * This person's own Google access token (never the team-wide one), e.g. for Calendar,
+ * where invites must come from the creator's own Gmail. Cookie first, then their saved
+ * refresh token.
+ */
+export async function getPersonalGoogleToken(
+  supabase: SupabaseClient,
+  email: string,
+  opts: { skipCookie?: boolean } = {},
+): Promise<DriveToken | null> {
   if (!opts.skipCookie) {
     const cookie = (await cookies()).get(DRIVE_TOKEN_COOKIE)?.value;
     if (cookie) return { token: cookie };

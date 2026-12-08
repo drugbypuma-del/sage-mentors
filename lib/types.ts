@@ -124,3 +124,18 @@ export interface DriveFile {
   webViewLink?: string;
   modifiedTime?: string;
 }
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  description: string | null;
+  start_time: string;
+  end_time: string;
+  location_or_link: string | null;
+  created_by: string;
+  created_by_name: string | null;
+  attendee_emails: string[];
+  google_event_id: string | null;
+  google_event_url: string | null;
+  created_at: string;
+}

@@ -8,6 +8,7 @@ import { useMe } from "@/components/providers";
 import type { CosDecision } from "@/lib/types";
 import { prettyDate, timeAgo } from "@/lib/dates";
 import { Card, ErrorNote, Spinner } from "@/components/ui";
+import { ShareButton } from "@/components/ShareButton";
 
 export function DecisionLog() {
   const me = useMe();
@@ -122,6 +123,12 @@ export function DecisionLog() {
                   {timeAgo(d.created_at)}
                 </p>
               </div>
+              <ShareButton
+                compact
+                title={`Decision: ${d.title}`}
+                text={`Sage decision (${prettyDate(d.created_at.slice(0, 10))}): ${d.title}${d.details ? `\n${d.details}` : ""}`}
+                url="/cos"
+              />
               {d.created_by.toLowerCase() === me.email.toLowerCase() && (
                 <button
                   onClick={() => void remove(d)}

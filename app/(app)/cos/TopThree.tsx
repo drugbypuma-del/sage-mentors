@@ -7,6 +7,7 @@ import { useMe } from "@/components/providers";
 import type { CosPriority } from "@/lib/types";
 import { prettyDate, timeAgo, todayISO } from "@/lib/dates";
 import { Card, ErrorNote, Spinner } from "@/components/ui";
+import { ShareButton } from "@/components/ShareButton";
 
 type Slot = 1 | 2 | 3;
 const SLOTS: Slot[] = [1, 2, 3];
@@ -121,6 +122,16 @@ export function TopThree({ state }: { state: ReturnType<typeof useTopThree> }) {
         <span className="ml-auto rounded-full bg-ai-soft px-3 py-1 text-sm font-bold text-ai">
           {doneCount} of {filled.length || 3} done
         </span>
+        {filled.length > 0 && (
+          <ShareButton
+            compact
+            title="Today's Top 3"
+            text={`Sage Top 3${day ? ` for ${prettyDate(day)}` : ""}:\n${filled
+              .map((n, i) => `${i + 1}. ${slots[n].done ? "✅ " : ""}${slots[n].title.trim()}`)
+              .join("\n")}`}
+            url="/cos"
+          />
+        )}
       </div>
 
       {loading ? (

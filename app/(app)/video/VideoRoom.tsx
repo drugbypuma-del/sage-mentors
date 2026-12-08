@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PhoneOff, Video } from "lucide-react";
 import { ErrorNote, PageTitle } from "@/components/ui";
 import { MeetingNotes } from "./MeetingNotes";
+import { ShareButton } from "@/components/ShareButton";
 
 export function VideoRoom() {
   const [room, setRoom] = useState<{ url: string; token: string } | null>(null);
@@ -38,6 +39,13 @@ export function VideoRoom() {
   return (
     <>
       <PageTitle icon={Video} tone="video" title="Video Room" line="One room for the whole team. Notes on the side turn into tasks.">
+        <ShareButton
+          label="Share call link"
+          title="Sage Mentors video call"
+          text="Join our Sage Mentors video call:"
+          url="/video?join=1"
+          className="flex min-h-11 items-center gap-2 rounded-xl border-2 border-video bg-card px-4 font-bold text-video hover:bg-video-soft"
+        />
         {room && (
           <button
             onClick={() => setRoom(null)}

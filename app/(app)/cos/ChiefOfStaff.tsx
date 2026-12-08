@@ -8,6 +8,7 @@ import { timeAgo } from "@/lib/dates";
 import { GridCard } from "@/components/GridCard";
 import { Modal } from "@/components/Modal";
 import { Card, ErrorNote, Spinner } from "@/components/ui";
+import { ShareButton } from "@/components/ShareButton";
 import { TopThree, useTopThree } from "./TopThree";
 import { BrainDump } from "./BrainDump";
 import { PartnerCheckins } from "./PartnerCheckins";
@@ -230,6 +231,11 @@ export function ChiefOfStaff() {
               <div className="mb-3 flex items-center gap-2">
                 <Activity className="text-video" aria-hidden />
                 <h2 className="text-2xl font-bold">Daily Pulse</h2>
+                {preview.pulse && (
+                  <span className="ml-auto">
+                    <ShareButton compact title="Daily Pulse" text={`Sage Daily Pulse: ${preview.pulse.body}`} url="/cos" />
+                  </span>
+                )}
               </div>
               <p className="calm-hide mb-4 text-ink-soft">A quick AI read on the last 3 days of Team Chat and the Action Board.</p>
               {preview.pulseBusy ? (

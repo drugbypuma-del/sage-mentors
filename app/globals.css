@@ -20,6 +20,8 @@
   --color-video: #be123c;
   --color-ai-soft: #f5f3ff;
   --color-ai: #6d28d9;
+  --color-cal-soft: #e0f2fe;
+  --color-cal: #0369a1;
 
   --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
 }

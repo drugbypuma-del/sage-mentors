@@ -213,6 +213,24 @@ create table if not exists public.google_tokens (
   updated_at    timestamptz not null default now()
 );
 
+-- Shared calendar: events any partner schedules. Google Calendar sends the real invites
+-- from the creator's Gmail; this table is the team's own list of what's coming up.
+create table if not exists public.calendar_events (
+  id               uuid primary key default gen_random_uuid(),
+  title            text not null check (char_length(title) between 1 and 200),
+  description      text,
+  start_time       timestamptz not null,
+  end_time         timestamptz not null check (end_time > start_time),
+  location_or_link text,
+  created_by       text not null default lower(auth.jwt() ->> 'email'),   -- creator's email
+  created_by_name  text,
+  attendee_emails  text[] not null default '{}',
+  google_event_id  text,
+  google_event_url text,
+  created_at       timestamptz not null default now()
+);
+create index if not exists calendar_events_start_idx on public.calendar_events (start_time);
+
 -- updated_at triggers
 drop trigger if exists ai_threads_updated_at on public.ai_threads;
 create trigger ai_threads_updated_at before update on public.ai_threads
@@ -246,11 +264,12 @@ alter table public.cos_decisions  enable row level security;
 alter table public.push_subscriptions enable row level security;
 alter table public.push_cooldowns     enable row level security;
 alter table public.google_tokens      enable row level security;
+alter table public.calendar_events    enable row level security;
 
 -- Nobody signed out sees anything.
 revoke all on public.profiles, public.messages, public.tasks, public.pinned_files,
   public.meeting_notes, public.cos_priorities, public.cos_notes,
-  public.ai_threads, public.ai_messages, public.cos_decisions, public.push_subscriptions, public.push_cooldowns, public.google_tokens from anon;
+  public.ai_threads, public.ai_messages, public.cos_decisions, public.push_subscriptions, public.push_cooldowns, public.google_tokens, public.calendar_events from anon;
 grant select, insert, update, delete on public.profiles, public.messages, public.tasks,
   public.pinned_files, public.meeting_notes, public.cos_priorities, public.cos_notes,
   public.ai_threads, public.ai_messages to authenticated;
@@ -260,6 +279,7 @@ grant select, insert, delete on public.cos_decisions to authenticated;
 grant select, insert, update, delete on public.push_subscriptions to authenticated;
 grant select, insert, update on public.push_cooldowns to authenticated;
 grant select, insert, update, delete on public.google_tokens to authenticated;
+grant select, insert, update, delete on public.calendar_events to authenticated;
 
 -- profiles: team can see each other; you can only write your own row.
 drop policy if exists "team reads profiles" on public.profiles;
@@ -404,6 +424,25 @@ create policy "own google token" on public.google_tokens
   using (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'))
   with check (public.is_team_member() and user_email = lower(auth.jwt() ->> 'email'));
 
+-- Calendar: all 4 partners see every event and can schedule as themselves;
+-- only the creator can change (e.g. save the Google event id) or remove their event.
+drop policy if exists "team reads calendar events" on public.calendar_events;
+create policy "team reads calendar events" on public.calendar_events
+  for select to authenticated using (public.is_team_member());
+drop policy if exists "team creates calendar events" on public.calendar_events;
+create policy "team creates calendar events" on public.calendar_events
+  for insert to authenticated
+  with check (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+drop policy if exists "creator updates calendar events" on public.calendar_events;
+create policy "creator updates calendar events" on public.calendar_events
+  for update to authenticated
+  using (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'))
+  with check (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+drop policy if exists "creator deletes calendar events" on public.calendar_events;
+create policy "creator deletes calendar events" on public.calendar_events
+  for delete to authenticated
+  using (public.is_team_member() and created_by = lower(auth.jwt() ->> 'email'));
+
 -- ----------------------------------------------------------------------------
 -- Realtime: live updates for team tables.
 -- ----------------------------------------------------------------------------
@@ -414,7 +453,7 @@ begin
   if not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     create publication supabase_realtime;
   end if;
-  foreach t in array array['messages', 'tasks', 'pinned_files', 'meeting_notes', 'ai_threads', 'ai_messages'] loop
+  foreach t in array array['messages', 'tasks', 'pinned_files', 'meeting_notes', 'ai_threads', 'ai_messages', 'calendar_events'] loop
     if not exists (
       select 1 from pg_publication_tables
       where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t

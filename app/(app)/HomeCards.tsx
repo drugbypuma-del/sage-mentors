@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video } from "lucide-react";
+import { Bot, CalendarDays, Check, FolderOpen, ListChecks, MessageCircle, Sparkles, Video } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import { useAI } from "@/components/ai/AIProvider";
 import { GridCard } from "@/components/GridCard";
 import { dueLabel, greeting } from "@/lib/dates";
-import type { Task } from "@/lib/types";
+import { eventWhen } from "@/lib/calendar";
+import type { CalendarEvent, Task } from "@/lib/types";
 
 interface Counts {
   unread: number;
@@ -21,6 +22,7 @@ export function HomeCards() {
   const ai = useAI();
   const [counts, setCounts] = useState<Counts | null>(null);
   const [myTasks, setMyTasks] = useState<Task[]>([]);
+  const [nextEvent, setNextEvent] = useState<CalendarEvent | null | undefined>(undefined);
   const [hello, setHello] = useState("Hello");
 
   useEffect(() => setHello(greeting()), []);
@@ -30,7 +32,7 @@ export function HomeCards() {
     const { data: profile } = await sb.from("profiles").select("last_read_at").eq("id", me.id).maybeSingle();
     const since = (profile?.last_read_at as string | undefined) ?? "1970-01-01T00:00:00Z";
 
-    const [unread, pinned, open, mine, top] = await Promise.all([
+    const [unread, pinned, open, mine, top, upcoming] = await Promise.all([
       sb.from("messages").select("id", { count: "exact", head: true }).gt("created_at", since).neq("user_id", me.id),
       sb.from("pinned_files").select("id", { count: "exact", head: true }),
       sb.from("tasks").select("id", { count: "exact", head: true }).neq("status", "done"),
@@ -43,6 +45,12 @@ export function HomeCards() {
         .order("due_date", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: true })
         .limit(3),
+      sb
+        .from("calendar_events")
+        .select("*")
+        .gte("end_time", new Date().toISOString())
+        .order("start_time", { ascending: true })
+        .limit(1),
     ]);
 
     setCounts({
@@ -52,6 +60,7 @@ export function HomeCards() {
       mine: mine.count ?? 0,
     });
     setMyTasks((top.data ?? []) as Task[]);
+    setNextEvent(((upcoming.data ?? []) as CalendarEvent[])[0] ?? null);
   }, [me.id, me.name]);
 
   useEffect(() => {
@@ -62,6 +71,7 @@ export function HomeCards() {
       .on("postgres_changes", { event: "*", schema: "public", table: "messages" }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "pinned_files" }, () => void load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "calendar_events" }, () => void load())
       .subscribe();
     return () => {
       void sb.removeChannel(channel);
@@ -138,6 +148,22 @@ export function HomeCards() {
           title="Ask AI"
           line="Brainstorm, research, or draft with Claude, GPT, Gemini & Grok."
           badge="All models ready"
+        />
+        <GridCard
+          href="/calendar"
+          tone="cal"
+          icon={CalendarDays}
+          title="Calendar"
+          className="col-span-2 md:col-span-3"
+          line={
+            nextEvent
+              ? `Next up: ${nextEvent.title}`
+              : nextEvent === null
+                ? "Schedule a call. Google sends the invites for you."
+                : "Loading…"
+          }
+          badge={nextEvent ? eventWhen(nextEvent).text : nextEvent === null ? "Nothing scheduled" : null}
+          highlight={!!nextEvent && new Date(nextEvent.start_time).getTime() - Date.now() < 60 * 60_000}
         />
       </div>
       </div>

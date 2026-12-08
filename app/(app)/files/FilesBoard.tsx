@@ -23,6 +23,7 @@ import { notifyFile } from "@/lib/push";
 import type { DriveFile, FileKind, PinnedFile } from "@/lib/types";
 import { timeAgo } from "@/lib/dates";
 import { Card, ErrorNote, PageTitle, Spinner } from "@/components/ui";
+import { ShareButton } from "@/components/ShareButton";
 
 const KIND_ICON: Record<FileKind, LucideIcon> = {
   doc: FileText,
@@ -299,6 +300,7 @@ export function FilesBoard() {
                     >
                       <PinOff size={14} aria-hidden /> Unpin
                     </button>
+                    <ShareButton compact title={p.label} text={`Sage doc: ${p.label}`} url={p.url} />
                   </div>
                 </li>
               );
@@ -395,6 +397,7 @@ export function FilesBoard() {
                           <Pin size={14} aria-hidden /> Pin
                         </button>
                       )}
+                      {f.webViewLink && <ShareButton compact title={f.name} text={`Sage file: ${f.name}`} url={f.webViewLink} />}
                     </div>
                   </li>
                 );

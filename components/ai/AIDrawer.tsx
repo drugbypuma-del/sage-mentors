@@ -8,6 +8,7 @@ import type { DraftTask } from "@/lib/types";
 import { SimpleText } from "@/components/SimpleText";
 import { ErrorNote, Spinner } from "@/components/ui";
 import { TaskPreview } from "@/components/TaskPreview";
+import { ShareButton } from "@/components/ShareButton";
 import type { AIPreset } from "./AIProvider";
 
 export type AITab = "summarize" | "tasks" | "draft";
@@ -150,8 +151,14 @@ function SummarizeTab({ initialChannel }: { initialChannel?: ChannelId }) {
       {busy && <Spinner label="Sage is reading the chat…" />}
       {error && <ErrorNote>{error}</ErrorNote>}
       {result && (
-        <div className="rounded-2xl border border-line bg-paper p-4">
+        <div className="space-y-3 rounded-2xl border border-line bg-paper p-4">
           <SimpleText text={result} />
+          <ShareButton
+            title={`Summary of #${channel}`}
+            text={`Sage summary of #${channel}:\n\n${result}`}
+            url="/chat"
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-card px-3 font-bold hover:bg-ai-soft"
+          />
         </div>
       )}
     </div>
@@ -280,6 +287,11 @@ function DraftTab() {
           >
             <Copy size={16} aria-hidden /> {copied ? "Copied!" : "Copy text"}
           </button>
+          <ShareButton
+            title="Draft from Sage"
+            text={result}
+            className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-card px-3 font-bold hover:bg-ai-soft"
+          />
         </div>
       )}
     </div>

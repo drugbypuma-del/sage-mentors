@@ -13,7 +13,8 @@ import {
   type MemberName,
 } from "@/lib/team";
 import type { Task, TaskStatus } from "@/lib/types";
-import { dueLabel } from "@/lib/dates";
+import { dueLabel, prettyDate } from "@/lib/dates";
+import { ShareButton } from "@/components/ShareButton";
 import { useMe } from "@/components/providers";
 import { Avatar, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 
@@ -317,7 +318,13 @@ function TaskCard({
                 <RotateCcw size={14} aria-hidden /> Reopen
               </SmallBtn>
             )}
-            <span className="ml-auto">
+            <span className="ml-auto flex items-center gap-1">
+              <ShareButton
+                compact
+                title={task.title}
+                text={`Sage Task: ${task.title} (Assigned to ${task.assignee ?? "Anyone"}${task.due_date ? ` · Due ${prettyDate(task.due_date)}` : ""})`}
+                url="/tasks"
+              />
               <SmallBtn onClick={() => onDelete(task)} danger>
                 <Trash2 size={14} aria-hidden /> Delete
               </SmallBtn>

@@ -25,6 +25,7 @@ export function GridCard({
   badge,
   highlight = false,
   action,
+  className = "",
 }: {
   href?: string;
   onClick?: () => void;
@@ -35,6 +36,7 @@ export function GridCard({
   badge?: string | null;
   highlight?: boolean;
   action?: GridCardAction;
+  className?: string;
 }) {
   const t = TONES[tone];
   const main =
@@ -42,7 +44,7 @@ export function GridCard({
 
   return (
     <div
-      className={`calm-flat group relative flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 sm:rounded-3xl sm:p-5 ${t.hover} has-[.card-main:focus-visible]:outline-3 has-[.card-main:focus-visible]:outline-offset-2 has-[.card-main:focus-visible]:outline-chat`}
+      className={`calm-flat group relative flex min-w-0 flex-col rounded-2xl border-2 border-line bg-card p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md active:translate-y-0 sm:rounded-3xl sm:p-5 ${t.hover} has-[.card-main:focus-visible]:outline-3 has-[.card-main:focus-visible]:outline-offset-2 has-[.card-main:focus-visible]:outline-chat ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
         <span

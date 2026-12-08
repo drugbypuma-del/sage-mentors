@@ -14,6 +14,7 @@ import { SimpleText } from "@/components/SimpleText";
 import { TaskPreview } from "@/components/TaskPreview";
 import { Avatar, ErrorNote, Spinner } from "@/components/ui";
 import { ThreadSidebar } from "./ThreadSidebar";
+import { ShareButton } from "@/components/ShareButton";
 
 interface TaskState {
   loading: boolean;
@@ -450,6 +451,19 @@ export function AskAI() {
               {active && isShared && active.created_by_name && (
                 <span className="shrink-0 text-sm text-ink-soft">Started by {active.created_by_name}</span>
               )}
+              {messages.length > 0 && (
+                <span className="ml-auto shrink-0 self-center">
+                  <ShareButton
+                    compact
+                    label="Share chat"
+                    title={title}
+                    text={`Sage AI chat: ${title}\n\n${messages
+                      .map((x) => `${x.role === "user" ? (x.sender_name ?? "Me") : (x.model_label ?? "AI")}: ${x.content}`)
+                      .join("\n\n")}`}
+                    url="/ask"
+                  />
+                </span>
+              )}
             </div>
           </div>
 
@@ -529,6 +543,7 @@ export function AskAI() {
                       <ListChecks size={16} className="text-tasks" aria-hidden />
                       {ts?.loading ? "Finding tasks…" : "Turn into tasks"}
                     </button>
+                    <ShareButton title={`${m.model_label ?? "AI"} · ${title}`} text={m.content} url="/ask" className={actionBtn} />
                     {!saved && <span className="self-center text-sm font-bold text-video">Not saved</span>}
                   </div>
                   {posted[m.id] === "error" && (
