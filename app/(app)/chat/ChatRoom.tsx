@@ -12,6 +12,7 @@ import { useAI } from "@/components/ai/AIProvider";
 import { Avatar, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 import { Composer } from "./Composer";
 import { ShareButton } from "@/components/ShareButton";
+import { LinkifiedText } from "@/components/LinkifiedText";
 import { notifyChat } from "@/lib/push";
 
 export function ChatRoom() {
@@ -282,7 +283,7 @@ function MessageRow({
             {clockTime(m.created_at)}
           </time>
         </div>
-        <p className="readable whitespace-pre-wrap break-words">{m.body}</p>
+        <LinkifiedText text={m.body} className="readable whitespace-pre-wrap break-words" />
         <div className="mt-1 flex flex-wrap gap-2 text-sm">
           {onReply && (
             <button
