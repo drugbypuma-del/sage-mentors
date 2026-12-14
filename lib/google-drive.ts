@@ -2,16 +2,17 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DRIVE_TOKEN_COOKIE } from "@/lib/supabase/server";
+import { isChiefEmail } from "@/lib/team";
 
 /**
- * Finds a working Google access token for the shared Drive folder, so partners don't
- * have to reconnect every hour. In order:
- *   1. A team-wide token from GOOGLE_REFRESH_TOKEN (+ GOOGLE_CLIENT_ID/SECRET), if set.
- *      Everyone then reads/uploads through that one Google account. Never expires.
- *   2. This person's short-lived access token (cookie, ~1 hour) from signing in.
- *   3. This person's saved Google refresh token (google_tokens table), traded for a new
- *      access token with GOOGLE_CLIENT_ID/SECRET. Lasts until they revoke access.
- * Returns null when none of these work: the page then shows "Connect Google Drive".
+ * Finds a working Google access token for the shared Drive folder. The folder lives in
+ * Dario's Drive, and partners never give Sage access to their own Drive:
+ *   1. Everyone uses the team-wide token from GOOGLE_REFRESH_TOKEN (+ GOOGLE_CLIENT_ID/SECRET):
+ *      Dario's Drive connection, saved in Vercel. Never expires unless he removes access.
+ *   2. Only for Dario, if that isn't set up yet: his own connection (cookie, then his saved
+ *      refresh token), so he can still use the folder while finishing setup.
+ * Returns null otherwise: Dario's page shows "Connect team Drive"; partners see a note
+ * that the team Drive isn't set up yet.
  */
 
 export interface DriveToken {
@@ -83,6 +84,7 @@ export async function getDriveToken(
 ): Promise<DriveToken | null> {
   const team = await teamWideToken();
   if (team) return { token: team };
+  if (!isChiefEmail(email)) return null;
   return getPersonalGoogleToken(supabase, email, opts);
 }
 

@@ -24,6 +24,7 @@ import type { DriveFile, FileKind, PinnedFile } from "@/lib/types";
 import { timeAgo } from "@/lib/dates";
 import { Card, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 import { ShareButton } from "@/components/ShareButton";
+import { useMe } from "@/components/providers";
 
 const KIND_ICON: Record<FileKind, LucideIcon> = {
   doc: FileText,
@@ -76,6 +77,7 @@ type DriveState =
   | { status: "ok"; files: DriveFile[]; folderUrl: string };
 
 export function FilesBoard() {
+  const me = useMe();
   const sb = getSupabase();
   const [pins, setPins] = useState<PinnedFile[]>([]);
   const [pinsLoading, setPinsLoading] = useState(true);
@@ -215,7 +217,12 @@ export function FilesBoard() {
       const json = (await res.json().catch(() => ({}))) as { file?: { name: string }; error?: string; needsReconnect?: boolean };
       if (json.needsReconnect) {
         setDrive((d) => ({ status: "reconnect", folderUrl: "folderUrl" in d ? d.folderUrl : undefined }));
-        setUpNote({ ok: false, text: "Connect Google Drive above, then try the upload again." });
+        setUpNote({
+          ok: false,
+          text: me.isChief
+            ? "Connect the team Drive above, then try the upload again."
+            : "The team Drive isn't connected yet. Ask Dario, or upload in Google Drive directly.",
+        });
       } else if (!res.ok || !json.file) {
         setUpNote({ ok: false, text: json.error ?? "Could not upload. Please try again." });
       } else {
@@ -339,16 +346,39 @@ export function FilesBoard() {
 
         {drive.status === "reconnect" && (
           <Card className="readable">
-            <p className="text-lg font-bold">Google needs a quick check.</p>
-            <p className="mt-1 text-ink-soft">
-              To show the Drive folder, sign in with Google again. It takes a few seconds and brings you right back here.
-            </p>
-            <button
-              onClick={() => void signInWithGoogle("/files")}
-              className="mt-4 min-h-12 rounded-xl bg-files px-5 font-bold text-white hover:opacity-90"
-            >
-              Connect Google Drive
-            </button>
+            {me.isChief ? (
+              <>
+                <p className="text-lg font-bold">Connect the team Drive folder.</p>
+                <p className="mt-1 text-ink-soft">
+                  The folder lives in your Google Drive. Connect once and the whole team can see and upload to it.
+                  Partners never have to give Sage access to their own Drive.
+                </p>
+                <button
+                  onClick={() => void signInWithGoogle("/files", "drive")}
+                  className="mt-4 min-h-12 rounded-xl bg-files px-5 font-bold text-white hover:opacity-90"
+                >
+                  Connect team Drive
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-lg font-bold">The team Drive folder isn&apos;t connected yet.</p>
+                <p className="mt-1 text-ink-soft">
+                  Dario connects it from his account, so you don&apos;t need to give Sage access to your own Drive.
+                  {drive.folderUrl ? " You can still open the folder in Google Drive:" : ""}
+                </p>
+                {drive.folderUrl && (
+                  <a
+                    href={drive.folderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex min-h-12 items-center rounded-xl bg-files px-5 font-bold text-white hover:opacity-90"
+                  >
+                    Open the Drive folder
+                  </a>
+                )}
+              </>
+            )}
           </Card>
         )}
 

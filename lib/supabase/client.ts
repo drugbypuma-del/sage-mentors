@@ -15,19 +15,40 @@ export function getSupabase(): SupabaseClient {
 }
 
 /**
- * Starts Google sign-in. Also asks for Drive access (list + upload to our shared folder)
- * and Calendar events access (so scheduling sends real invites from your own Gmail).
- * access_type=offline + prompt=consent makes Google return a refresh token, so the
- * server can keep Drive connected instead of asking again every hour.
+ * What a Google sign-in asks for:
+ *  - "basic":    just your name, email and photo. Used to sign in to Sage. No extra permission.
+ *  - "calendar": also lets Sage add events to calendars you own, so scheduling sends real
+ *                invites from your own Gmail. Asked only when you connect Google Calendar.
+ *  - "drive":    the team Drive folder. Only Dario connects this, once: everyone else's Files
+ *                page reads and uploads through his connection, so partners never grant Drive.
  */
-export async function signInWithGoogle(next = "/") {
-  const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+export type GoogleAccess = "basic" | "calendar" | "drive";
+
+const ACCESS_SCOPES: Record<Exclude<GoogleAccess, "basic">, string> = {
+  calendar: "https://www.googleapis.com/auth/calendar.events.owned",
+  drive: "https://www.googleapis.com/auth/drive",
+};
+
+export async function signInWithGoogle(next = "/", access: GoogleAccess = "basic") {
+  const params = new URLSearchParams({ next });
+  // Tells /auth/callback to keep this Google connection for Calendar or Drive.
+  if (access !== "basic") params.set("google", access);
+  const redirectTo = `${window.location.origin}/auth/callback?${params}`;
+
+  if (access === "basic") {
+    return getSupabase().auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo, queryParams: { prompt: "select_account" } },
+    });
+  }
   return getSupabase().auth.signInWithOAuth({
     provider: "google",
     options: {
       redirectTo,
-      scopes: "https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/calendar.events",
-      queryParams: { prompt: "consent select_account", access_type: "offline" },
+      scopes: ACCESS_SCOPES[access],
+      // offline + consent makes Google return a refresh token, so the connection lasts.
+      // include_granted_scopes keeps anything already allowed (e.g. Dario's Drive + Calendar).
+      queryParams: { prompt: "consent select_account", access_type: "offline", include_granted_scopes: "true" },
     },
   });
 }
