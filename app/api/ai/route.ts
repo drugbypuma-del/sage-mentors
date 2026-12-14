@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { messageText } from "@/lib/attachments";
 import { getTeamUser } from "@/lib/supabase/server";
 import { AIError, chat, chatMessages, extractJson } from "@/lib/openrouter";
 import { DEFAULT_MODEL, isAIModelId, type ChatTurn } from "@/lib/ai-models";
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
         const transcript = msgs
           .map((m) => {
             const when = new Date(m.created_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" });
-            return `[${when}] ${nameForEmail(m.author_email)}${m.parent_id ? " (reply)" : ""}: ${m.body}`;
+            return `[${when}] ${nameForEmail(m.author_email)}${m.parent_id ? " (reply)" : ""}: ${messageText(m)}`;
           })
           .join("\n")
           .slice(-MAX_INPUT);
@@ -159,7 +160,7 @@ Reply with ONLY a JSON object, no other words:
           return NextResponse.json({ text: "It has been quiet. No new chat messages or task changes in the last 3 days." });
         }
         const today = todayISO();
-        const chatLines = m.map((x) => `#${x.channel} ${nameForEmail(x.author_email)}: ${x.body}`).join("\n");
+        const chatLines = m.map((x) => `#${x.channel} ${nameForEmail(x.author_email)}: ${messageText(x)}`).join("\n");
         const taskLines = t
           .map((x) => {
             const late = x.status !== "done" && x.due_date && x.due_date < today ? " (LATE)" : "";

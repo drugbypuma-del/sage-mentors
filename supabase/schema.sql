@@ -65,8 +65,26 @@ create table if not exists public.messages (
   parent_id    uuid references public.messages (id) on delete cascade,  -- set = reply in a thread
   user_id      uuid not null default auth.uid() references auth.users (id) on delete cascade,
   author_email text not null default lower(auth.jwt() ->> 'email'),
-  body         text not null check (char_length(body) between 1 and 4000),
+  body         text not null default '',
+  attachments  jsonb not null default '[]'::jsonb,  -- files in the private "chat-files" storage bucket
   created_at   timestamptz not null default now()
+);
+-- Chat attachments (added later; safe to re-run on an existing database).
+-- Each item: { "path": "<user id>/<random id>/<file name>", "name": ..., "size": <bytes>, "type": <mime type> }.
+alter table public.messages add column if not exists attachments jsonb not null default '[]'::jsonb;
+alter table public.messages alter column body set default '';
+-- A message needs some text, or at least one attachment (up to 5).
+alter table public.messages drop constraint if exists messages_body_check;
+alter table public.messages add constraint messages_body_check check (
+  char_length(body) <= 4000
+  and (
+    char_length(body) >= 1
+    or case when jsonb_typeof(attachments) = 'array' then jsonb_array_length(attachments) >= 1 else false end
+  )
+);
+alter table public.messages drop constraint if exists messages_attachments_check;
+alter table public.messages add constraint messages_attachments_check check (
+  case when jsonb_typeof(attachments) = 'array' then jsonb_array_length(attachments) <= 5 else false end
 );
 create index if not exists messages_channel_created_idx on public.messages (channel, created_at desc);
 create index if not exists messages_parent_idx on public.messages (parent_id);
@@ -463,3 +481,61 @@ begin
   end loop;
 end;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- Chat attachments: a PRIVATE storage bucket only the 4 team members can reach.
+-- Files are never public. The app shows them through short-lived signed links
+-- (valid 1 hour), created only for a signed-in team member.
+-- Limit: 25 MB per file. Only documents, PDFs, images and plain text/CSV.
+-- Keep the size and file types in sync with lib/attachments.ts.
+-- ----------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'chat-files',
+  'chat-files',
+  false,
+  26214400,  -- 25 MB
+  array[
+    'application/pdf',
+    'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/heic', 'image/heif',
+    'text/plain', 'text/csv',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.ms-powerpoint',
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    'application/rtf',
+    'application/vnd.oasis.opendocument.text',
+    'application/vnd.oasis.opendocument.spreadsheet',
+    'application/vnd.oasis.opendocument.presentation'
+  ]
+)
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Team members can open every chat file.
+drop policy if exists "team reads chat files" on storage.objects;
+create policy "team reads chat files" on storage.objects
+  for select to authenticated
+  using (bucket_id = 'chat-files' and public.is_team_member());
+-- You can only upload into your own folder (the first folder is your user id).
+drop policy if exists "member uploads own chat files" on storage.objects;
+create policy "member uploads own chat files" on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'chat-files'
+    and public.is_team_member()
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
+-- You can only remove files you uploaded (used when you delete your message).
+drop policy if exists "member deletes own chat files" on storage.objects;
+create policy "member deletes own chat files" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'chat-files'
+    and public.is_team_member()
+    and (storage.foldername(name))[1] = auth.uid()::text
+  );
