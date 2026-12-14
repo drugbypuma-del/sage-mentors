@@ -1,3 +1,4 @@
+import type { Attachment } from "./attachments";
 import type { ChannelId } from "./channels";
 import type { AssigneeChoice, MemberName, PartnerName } from "./team";
 
@@ -12,6 +13,8 @@ export interface Message {
   user_id: string;
   author_email: string;
   body: string;
+  /** Files attached to the message. Older messages may not have this. */
+  attachments?: Attachment[] | null;
   created_at: string;
 }
 

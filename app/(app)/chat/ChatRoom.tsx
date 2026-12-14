@@ -13,6 +13,8 @@ import { Avatar, ErrorNote, PageTitle, Spinner } from "@/components/ui";
 import { Composer } from "./Composer";
 import { ShareButton } from "@/components/ShareButton";
 import { LinkifiedText } from "@/components/LinkifiedText";
+import { attachmentsOf, removeAttachments, uploadAttachments } from "@/lib/attachments";
+import { AttachmentList } from "./AttachmentList";
 import { notifyChat } from "@/lib/push";
 
 export function ChatRoom() {
@@ -121,13 +123,18 @@ export function ChatRoom() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [topLevel.length, channel, loading]);
 
-  const send = async (body: string, parentId: string | null) => {
+  const send = async (body: string, files: File[], parentId: string | null) => {
+    // Files go into private storage first; the message then records where they are.
+    const attachments = files.length ? await uploadAttachments(sb, me.id, files) : [];
     const { data, error } = await sb
       .from("messages")
-      .insert({ channel, body, parent_id: parentId, user_id: me.id })
+      .insert({ channel, body, attachments, parent_id: parentId, user_id: me.id })
       .select()
       .single();
-    if (error || !data) throw new Error("Message did not send. Please try again.");
+    if (error || !data) {
+      await removeAttachments(sb, attachments);
+      throw new Error("Message did not send. Please try again.");
+    }
     const m = data as Message;
     notifyChat(m.id);
     setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
@@ -140,6 +147,10 @@ export function ChatRoom() {
       window.alert("Could not delete the message. Please try again.");
       return;
     }
+    // Remove its files from storage too, so they can't be opened any more. Deleting a
+    // message also deletes its thread replies, so clear your own replies' files as well.
+    const gone = [m, ...(replies.get(m.id) ?? []).filter((r) => r.user_id === me.id)];
+    await removeAttachments(sb, gone.flatMap((x) => attachmentsOf(x.attachments)));
     setMessages((prev) => prev.filter((x) => x.id !== m.id && x.parent_id !== m.id));
     if (threadId === m.id) setThreadId(null);
   };
@@ -237,7 +248,7 @@ export function ChatRoom() {
             </div>
 
             <div className="border-t border-line p-3">
-              <Composer placeholder={`Write to #${current.label}…`} onSend={(b) => send(b, null)} />
+              <Composer placeholder={`Write to #${current.label}…`} onSend={(b, f) => send(b, f, null)} />
             </div>
           </section>
 
@@ -247,7 +258,7 @@ export function ChatRoom() {
               replies={replies.get(thread.id) ?? []}
               meId={me.id}
               onClose={() => setThreadId(null)}
-              onSend={(b) => send(b, thread.id)}
+              onSend={(b, f) => send(b, f, thread.id)}
               onDelete={remove}
             />
           )}
@@ -273,6 +284,8 @@ function MessageRow({
   onDelete: () => void;
 }) {
   const name = nameForEmail(m.author_email);
+  const files = attachmentsOf(m.attachments);
+  const shareText = [m.body, ...files.map((f) => `📎 ${f.name}`)].filter(Boolean).join("\n");
   return (
     <article className={`flex gap-3 rounded-xl px-2 py-2 ${active ? "bg-chat-soft" : "hover:bg-paper"}`}>
       <Avatar name={name} />
@@ -283,7 +296,8 @@ function MessageRow({
             {clockTime(m.created_at)}
           </time>
         </div>
-        <LinkifiedText text={m.body} className="readable whitespace-pre-wrap break-words" />
+        {m.body && <LinkifiedText text={m.body} className="readable whitespace-pre-wrap break-words" />}
+        <AttachmentList items={files} />
         <div className="mt-1 flex flex-wrap gap-2 text-sm">
           {onReply && (
             <button
@@ -297,7 +311,7 @@ function MessageRow({
           <ShareButton
             compact
             title={`${name} in Sage Team Chat`}
-            text={`${name} (#${m.channel}): ${m.body}`}
+            text={`${name} (#${m.channel}): ${shareText}`}
             url="/chat"
           />
           {mine && (
@@ -326,7 +340,7 @@ function ThreadPanel({
   replies: Message[];
   meId: string;
   onClose: () => void;
-  onSend: (body: string) => Promise<void>;
+  onSend: (body: string, files: File[]) => Promise<void>;
   onDelete: (m: Message) => void;
 }) {
   const endRef = useRef<HTMLDivElement>(null);

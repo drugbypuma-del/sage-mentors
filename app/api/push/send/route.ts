@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
 import { TEAM, nameForEmail } from "@/lib/team";
+import { messageText } from "@/lib/attachments";
 import { clip, deliver, pushConfigured, sameNote, teammatesOf, type PushNote } from "@/lib/push-server";
 import type { AIThread, CosDecision, CosNote, Message, PinnedFile, Task } from "@/lib/types";
 
@@ -73,9 +74,10 @@ export async function POST(request: NextRequest) {
       const { data } = await supabase.from("messages").select("*").eq("id", id).maybeSingle();
       const m = data as Message | null;
       if (!m || m.author_email.toLowerCase() !== me) return bad("That message was not found.", 404);
+      const text = messageText(m);
       notes = sameNote(others, {
-        title: `${myName} in #${m.channel}${m.parent_id ? " (thread reply)" : ""}: ${clip(m.body, 60)}`,
-        body: clip(m.body),
+        title: `${myName} in #${m.channel}${m.parent_id ? " (thread reply)" : ""}: ${clip(text, 60)}`,
+        body: clip(text),
         url: "/chat",
         tag: `chat-${m.id}`,
       });
