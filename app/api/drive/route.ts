@@ -44,6 +44,7 @@ async function callDrive(
 }
 
 function reconnect(folderUrl: string, dropCookie: boolean) {
+  // Partners never connect their own Drive: the folder is reached through Dario's connection.
   const res = NextResponse.json({ needsReconnect: true, folderUrl });
   if (dropCookie) res.cookies.delete(DRIVE_TOKEN_COOKIE);
   return res;

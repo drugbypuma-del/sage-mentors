@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient, DRIVE_TOKEN_COOKIE } from "@/lib/supabase/server";
-import { isAllowedEmail } from "@/lib/team";
+import { isAllowedEmail, isChiefEmail } from "@/lib/team";
 import { driveCookieOptions, saveRefreshToken } from "@/lib/google-drive";
 
 function safeNext(next: string | null) {
@@ -40,13 +40,20 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(`${origin}${next}`);
 
-  // Google access token for the shared Drive folder (lasts about 1 hour).
-  if (session.provider_token) {
-    response.cookies.set(DRIVE_TOKEN_COOKIE, session.provider_token, driveCookieOptions(55 * 60));
-  }
-  // Long-lived refresh token: lets the server get new access tokens, so Drive stays connected.
-  if (session.provider_refresh_token) {
-    await saveRefreshToken(supabase, user.email!, session.provider_refresh_token);
+  // Keep the Google connection only when someone chose "Connect Google Calendar" (or Dario
+  // chose "Connect team Drive"). A plain sign-in grants nothing beyond name and email, and
+  // must not replace a saved Calendar/Drive connection with one that can't do anything.
+  const access = searchParams.get("google");
+  const keepGoogle = access === "calendar" || (access === "drive" && isChiefEmail(user.email));
+  if (keepGoogle) {
+    // Short-lived access token (about 1 hour).
+    if (session.provider_token) {
+      response.cookies.set(DRIVE_TOKEN_COOKIE, session.provider_token, driveCookieOptions(55 * 60));
+    }
+    // Long-lived refresh token: lets the server get new access tokens, so it stays connected.
+    if (session.provider_refresh_token) {
+      await saveRefreshToken(supabase, user.email!, session.provider_refresh_token);
+    }
   }
 
   return response;

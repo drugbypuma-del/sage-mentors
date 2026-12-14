@@ -283,7 +283,7 @@ export function CalendarBoard() {
                 {(result.reason === "needs_permission" || result.reason === "not_connected") && (
                   <button
                     type="button"
-                    onClick={() => void signInWithGoogle("/calendar")}
+                    onClick={() => void signInWithGoogle("/calendar", "calendar")}
                     className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-card px-4 font-bold hover:border-cal"
                   >
                     Connect Google Calendar
@@ -291,7 +291,11 @@ export function CalendarBoard() {
                 )}
               </div>
               {(result.reason === "needs_permission" || result.reason === "not_connected") && (
-                <p className="text-sm text-ink-soft">Connect once and future events will send invites automatically.</p>
+                <p className="text-sm text-ink-soft">
+                  Connect once and future events will send invites automatically. Google will ask to let Sage manage
+                  events on your own calendars: Sage only adds the events you schedule here, and never reads your
+                  email or your Drive.
+                </p>
               )}
             </div>
           )}
