@@ -10,7 +10,7 @@ type AIRequest =
   | { mode: "pulse" }
   | { mode: "chat"; messages: ChatTurn[]; model: AIModelId };
 
-type AIResponse = { text?: string; model?: string; tasks?: DraftTask[]; organized?: OrganizedDump };
+type AIResponse = { text?: string; model?: string; backup?: boolean; tasks?: DraftTask[]; organized?: OrganizedDump };
 
 export async function askAI(body: AIRequest): Promise<AIResponse> {
   let res: Response;

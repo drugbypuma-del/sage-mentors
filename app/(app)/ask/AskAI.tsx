@@ -39,7 +39,8 @@ const EXAMPLES = [
   "Draft a simple 6-week plan for a leadership workshop series",
 ];
 
-function labelFor(picked: AIModelId, answered?: string): string {
+function labelFor(picked: AIModelId, answered?: string, backup?: boolean): string {
+  if (backup && answered) return `Backup → ${modelLabel(answered)}`;
   if (picked === "openrouter/auto") {
     return answered && answered !== "openrouter/auto" ? `Auto → ${modelLabel(answered)}` : "Auto";
   }
@@ -256,7 +257,7 @@ export function AskAI() {
           content: isShared && m.role === "user" ? `${m.sender_name ?? "Teammate"}: ${m.content}` : m.content,
         })),
       });
-      reply = { text: r.text ?? "", label: labelFor(model, r.model) };
+      reply = { text: r.text ?? "", label: labelFor(model, r.model, r.backup) };
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setMessages((list) => list.filter((m) => m.id !== pending.id));

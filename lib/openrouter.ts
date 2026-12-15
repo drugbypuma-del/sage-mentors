@@ -1,22 +1,67 @@
 import "server-only";
 
-export class AIError extends Error {}
+export class AIError extends Error {
+  /** False when another model would fail the same way (bad or missing key). */
+  canRetry: boolean;
+
+  constructor(message: string, canRetry = true) {
+    super(message);
+    this.canRetry = canRetry;
+  }
+}
 
 // Used for Sage's one-shot helpers (tasks, summaries, drafts). "openrouter/auto" can pick a model
 // that spends the whole token limit on hidden reasoning and returns no text. This one lets us turn that off.
 const HELPER_MODEL = "deepseek/deepseek-v4.1-flash";
 
+// Tried in order, with reasoning off, when the first model is blank, slow, or unavailable.
+const BACKUP_MODELS = [HELPER_MODEL, "openai/gpt-5.4"];
+
+// The API route may run for 60 seconds. Leave the backups enough of that to answer.
+const FIRST_TRY_MS = 38_000;
+const TOTAL_MS = 55_000;
+
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
-/** Calls OpenRouter with a full message list. Returns the reply and the model that actually answered. */
+type ChatOptions = { model?: string; maxTokens?: number; noReasoning?: boolean };
+
+/**
+ * Calls OpenRouter with a full message list, switching to a backup model if the first one fails.
+ * Returns the reply, the model that actually answered, and whether it was a backup.
+ */
 export async function chatMessages(
   messages: ChatMessage[],
-  opts: { model?: string; maxTokens?: number; noReasoning?: boolean } = {},
+  opts: ChatOptions = {},
+): Promise<{ text: string; model: string; backup: boolean }> {
+  const first = opts.model || process.env.OPENROUTER_MODEL || "openrouter/auto";
+  const deadline = Date.now() + TOTAL_MS;
+  try {
+    return { ...(await askModel(first, messages, opts, FIRST_TRY_MS)), backup: false };
+  } catch (firstError) {
+    if (!(firstError instanceof AIError) || !firstError.canRetry) throw firstError;
+    for (const model of BACKUP_MODELS) {
+      const left = deadline - Date.now();
+      if (model === first || left < 2_000) continue;
+      console.warn("Sage AI switching to backup", { from: first, to: model });
+      try {
+        return { ...(await askModel(model, messages, { ...opts, noReasoning: true }, left)), backup: true };
+      } catch (e) {
+        if (!(e instanceof AIError)) throw e;
+      }
+    }
+    throw firstError;
+  }
+}
+
+/** One request to one model. */
+async function askModel(
+  model: string,
+  messages: ChatMessage[],
+  opts: ChatOptions,
+  timeoutMs: number,
 ): Promise<{ text: string; model: string }> {
   const key = process.env.OPENROUTER_API_KEY;
-  if (!key) throw new AIError("The AI key is missing. Add OPENROUTER_API_KEY to .env.local.");
-
-  const model = opts.model || process.env.OPENROUTER_MODEL || "openrouter/auto";
+  if (!key) throw new AIError("The AI key is missing. Add OPENROUTER_API_KEY to .env.local.", false);
 
   let res: Response;
   try {
@@ -36,6 +81,7 @@ export async function chatMessages(
         ...(opts.noReasoning ? { reasoning: { effort: "none" } } : {}),
       }),
       cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new AIError("Could not reach Sage AI. Check your internet and try again.");
@@ -44,7 +90,7 @@ export async function chatMessages(
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     console.error("OpenRouter error", res.status, model, detail.slice(0, 500));
-    if (res.status === 401) throw new AIError("The AI key was not accepted. Check OPENROUTER_API_KEY.");
+    if (res.status === 401) throw new AIError("The AI key was not accepted. Check OPENROUTER_API_KEY.", false);
     if (res.status === 402) throw new AIError("The AI account is out of credits. Add credits on OpenRouter.");
     if (res.status === 400 || res.status === 404) {
       throw new AIError("That AI model isn't available right now. Pick another model and try again.");

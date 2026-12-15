@@ -210,9 +210,9 @@ Reply with exactly 2 short sentences, under 45 words in total. Use names. Mentio
             },
             ...kept,
           ],
-          { model, maxTokens: 2000 },
+          { model, maxTokens: 4000 },
         );
-        return NextResponse.json({ text: result.text, model: result.model });
+        return NextResponse.json({ text: result.text, model: result.model, backup: result.backup });
       }
 
       default:
