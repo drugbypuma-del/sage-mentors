@@ -2,12 +2,16 @@ import "server-only";
 
 export class AIError extends Error {}
 
+// Used for Sage's one-shot helpers (tasks, summaries, drafts). "openrouter/auto" can pick a model
+// that spends the whole token limit on hidden reasoning and returns no text. This one lets us turn that off.
+const HELPER_MODEL = "deepseek/deepseek-v4.1-flash";
+
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
 /** Calls OpenRouter with a full message list. Returns the reply and the model that actually answered. */
 export async function chatMessages(
   messages: ChatMessage[],
-  opts: { model?: string; maxTokens?: number } = {},
+  opts: { model?: string; maxTokens?: number; noReasoning?: boolean } = {},
 ): Promise<{ text: string; model: string }> {
   const key = process.env.OPENROUTER_API_KEY;
   if (!key) throw new AIError("The AI key is missing. Add OPENROUTER_API_KEY to .env.local.");
@@ -29,6 +33,7 @@ export async function chatMessages(
         messages,
         temperature: 0.3,
         max_tokens: opts.maxTokens ?? 1200,
+        ...(opts.noReasoning ? { reasoning: { effort: "none" } } : {}),
       }),
       cache: "no-store",
     });
@@ -49,10 +54,20 @@ export async function chatMessages(
 
   const data = (await res.json().catch(() => null)) as {
     model?: unknown;
-    choices?: { message?: { content?: unknown } }[];
+    choices?: { finish_reason?: unknown; message?: { content?: unknown } }[];
+    usage?: { completion_tokens?: unknown; completion_tokens_details?: { reasoning_tokens?: unknown } };
   } | null;
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== "string" || !text.trim()) throw new AIError("Sage AI came back empty. Please try again.");
+  const choice = data?.choices?.[0];
+  const text = choice?.message?.content;
+  if (typeof text !== "string" || !text.trim()) {
+    console.error("OpenRouter empty reply", {
+      model: data?.model ?? model,
+      finishReason: choice?.finish_reason,
+      completionTokens: data?.usage?.completion_tokens,
+      reasoningTokens: data?.usage?.completion_tokens_details?.reasoning_tokens,
+    });
+    throw new AIError("Sage AI came back empty. Please try again.");
+  }
   return { text: text.trim(), model: typeof data?.model === "string" ? data.model : model };
 }
 
@@ -63,7 +78,7 @@ export async function chat(system: string, user: string, opts: { maxTokens?: num
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    opts,
+    { ...opts, model: HELPER_MODEL, noReasoning: true },
   );
   return text;
 }
