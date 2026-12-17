@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, ListChecks, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Circle, CircleCheck, ListChecks, Pencil, Play, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 import { notifyTasks } from "@/lib/push";
 import {
@@ -25,6 +25,8 @@ const COLUMNS: { id: TaskStatus; title: string; hint: string; icon: typeof Circl
 ];
 
 const DONE_PREVIEW = 8;
+
+type TaskEdit = Partial<Pick<Task, "title" | "assignee" | "due_date">>;
 
 function sortOpen(a: Task, b: Task) {
   if (a.due_date && b.due_date && a.due_date !== b.due_date) return a.due_date < b.due_date ? -1 : 1;
@@ -116,6 +118,15 @@ export function ActionBoard() {
       setTasks(before);
       setError("Could not update the task. Please try again.");
     }
+  };
+
+  /** Saves only the fields that changed. Returns false if it did not save, so the form can stay open. */
+  const edit = async (task: Task, changes: TaskEdit): Promise<boolean> => {
+    const { data, error } = await sb.from("tasks").update(changes).eq("id", task.id).select().single();
+    if (error || !data) return false;
+    const saved = data as Task;
+    setTasks((list) => list.map((t) => (t.id === saved.id ? saved : t)));
+    return true;
   };
 
   const remove = async (task: Task) => {
@@ -237,7 +248,7 @@ export function ActionBoard() {
                 ) : (
                   <ul className="min-w-0 space-y-2">
                     {shown.map((t) => (
-                      <TaskCard key={t.id} task={t} onMove={move} onDelete={remove} />
+                      <TaskCard key={t.id} task={t} onMove={move} onEdit={edit} onDelete={remove} />
                     ))}
                   </ul>
                 )}
@@ -261,15 +272,20 @@ export function ActionBoard() {
 function TaskCard({
   task,
   onMove,
+  onEdit,
   onDelete,
 }: {
   task: Task;
   onMove: (t: Task, s: TaskStatus) => void;
+  onEdit: (t: Task, changes: TaskEdit) => Promise<boolean>;
   onDelete: (t: Task) => void;
 }) {
+  const [editing, setEditing] = useState(false);
   const done = task.status === "done";
   const due = dueLabel(task.due_date, done);
   const dueClass = due?.tone === "late" ? "font-bold text-video" : due?.tone === "soon" ? "font-bold text-files" : "text-ink-soft";
+
+  if (editing) return <TaskEditForm task={task} onSave={onEdit} onClose={() => setEditing(false)} />;
 
   return (
     <li className="calm-flat w-full min-w-0 max-w-full rounded-xl border border-line bg-card p-3.5 shadow-sm">
@@ -322,6 +338,9 @@ function TaskCard({
                 text={`Sage Task: ${task.title} (Assigned to ${task.assignee ?? "Anyone"}${task.due_date ? ` · Due ${prettyDate(task.due_date)}` : ""})`}
                 url="/tasks"
               />
+              <SmallBtn onClick={() => setEditing(true)}>
+                <Pencil size={14} aria-hidden /> Edit
+              </SmallBtn>
               <SmallBtn onClick={() => onDelete(task)} danger>
                 <Trash2 size={14} aria-hidden /> Delete
               </SmallBtn>
@@ -329,6 +348,91 @@ function TaskCard({
           </div>
         </div>
       </div>
+    </li>
+  );
+}
+
+function TaskEditForm({
+  task,
+  onSave,
+  onClose,
+}: {
+  task: Task;
+  onSave: (t: Task, changes: TaskEdit) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  // What the task looked like when editing began, so a teammate's live change is not undone by accident.
+  const [start] = useState(task);
+  const [title, setTitle] = useState(task.title);
+  const [who, setWho] = useState<AssigneeChoice | "">(task.assignee ?? "");
+  const [due, setDue] = useState(task.due_date ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = title.trim();
+    if (!name || saving) return;
+    const changes: TaskEdit = {};
+    if (name !== start.title) changes.title = name;
+    if ((who || null) !== start.assignee) changes.assignee = who || null;
+    if ((due || null) !== start.due_date) changes.due_date = due || null;
+    if (Object.keys(changes).length === 0) return onClose();
+    setSaving(true);
+    setError(null);
+    if (await onSave(task, changes)) return onClose();
+    setSaving(false);
+    setError("Could not save your changes. Please try again.");
+  };
+
+  const field = "min-h-11 w-full min-w-0 rounded-xl border border-line bg-paper px-2.5 focus:border-tasks focus:outline-none";
+
+  return (
+    <li className="calm-flat w-full min-w-0 max-w-full rounded-xl border-2 border-tasks bg-card p-3.5 shadow-sm">
+      <form onSubmit={save} onKeyDown={(e) => e.key === "Escape" && !saving && onClose()} className="space-y-2">
+        <label className="block text-sm font-bold">
+          Task
+          <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} className={`mt-1 text-base font-normal ${field}`} />
+        </label>
+        <label className="block text-sm font-bold">
+          Who
+          <select
+            value={who}
+            onChange={(e) => setWho(isAssigneeChoice(e.target.value) ? e.target.value : "")}
+            className={`mt-1 font-normal ${field}`}
+          >
+            <option value={EVERYONE}>Everyone</option>
+            <option value="">Anyone</option>
+            {MEMBER_NAMES.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="block text-sm font-bold">
+          Due date (optional)
+          <input type="date" value={due} onChange={(e) => setDue(e.target.value)} className={`mt-1 font-normal ${field}`} />
+        </label>
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <div className="flex gap-2 pt-1">
+          <button
+            type="submit"
+            disabled={saving || !title.trim()}
+            className="min-h-11 flex-1 rounded-xl bg-tasks px-4 font-bold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="min-h-11 rounded-xl border border-line px-4 font-bold hover:bg-paper disabled:opacity-50"
+          >
+            Cancel
+          </button>
+        </div>
+      </form>
     </li>
   );
 }
