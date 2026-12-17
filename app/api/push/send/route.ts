@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getTeamUser } from "@/lib/supabase/server";
-import { TEAM, nameForEmail } from "@/lib/team";
+import { TEAM, membersFor, nameForEmail } from "@/lib/team";
 import { messageText } from "@/lib/attachments";
 import { clip, deliver, pushConfigured, sameNote, teammatesOf, type PushNote } from "@/lib/push-server";
 import type { AIThread, CosDecision, CosNote, Message, PinnedFile, Task } from "@/lib/types";
@@ -22,7 +22,7 @@ const CHECKIN_STATUS: Record<string, string> = {
  * The client only says *what* happened (an id). The text and the recipients are worked
  * out here from the database, and the sender must be the one who created the item,
  * so nobody can push arbitrary content.
- *   { kind: "tasks",    ids }  → each assignee (not the sender) hears about their new tasks
+ *   { kind: "tasks",    ids }  → each assignee (not the sender) hears about their new tasks; "Everyone" = all 4
  *   { kind: "chat",     id }   → the other 3 partners hear about a new Team Chat message
  *   { kind: "file",     id }   → the other 3 partners hear about a newly pinned file
  *   { kind: "checkin",  id }   → the other 3 partners hear about a Partner Check-in
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
       const byAssignee = new Map<string, Task[]>();
       for (const t of (data ?? []) as Task[]) {
         if (!t.assignee || (t.created_by && t.created_by !== user.id)) continue;
-        byAssignee.set(t.assignee, [...(byAssignee.get(t.assignee) ?? []), t]);
+        for (const name of membersFor(t.assignee)) byAssignee.set(name, [...(byAssignee.get(name) ?? []), t]);
       }
       for (const [name, list] of byAssignee) {
         const email = TEAM.find((m) => m.name === name)?.email;

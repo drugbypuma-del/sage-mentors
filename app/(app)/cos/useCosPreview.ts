@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { useMe } from "@/components/providers";
 import { askAI } from "@/lib/ai-client";
-import { MEMBER_NAMES, PARTNER_NAMES, type MemberName, type PartnerName } from "@/lib/team";
+import { MEMBER_NAMES, PARTNER_NAMES, membersFor, type MemberName, type PartnerName } from "@/lib/team";
 import type { CosDecision, CosNote, Task } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 
@@ -30,6 +30,8 @@ export function useCosPreview() {
   const [dump, setDump] = useState<NoteSnap | null>(null);
   const [checkins, setCheckins] = useState<Record<PartnerName, CosNote | null>>({ Endre: null, Todd: null, Joleen: null });
   const [radar, setRadar] = useState<Radar>(emptyRadar);
+  // Counted once per task, so a task for Everyone is not counted 4 times.
+  const [taskTotals, setTaskTotals] = useState({ open: 0, due: 0 });
   const [decision, setDecision] = useState<{ latest: CosDecision | null; count: number }>({ latest: null, count: 0 });
   const [pulse, setPulse] = useState<NoteSnap | null>(null);
   const [pulseBusy, setPulseBusy] = useState(false);
@@ -39,12 +41,18 @@ export function useCosPreview() {
     const { data } = await sb.from("tasks").select("assignee,due_date,status").neq("status", "done");
     const today = todayISO();
     const next = emptyRadar();
+    const totals = { open: 0, due: 0 };
     for (const t of (data ?? []) as Pick<Task, "assignee" | "due_date" | "status">[]) {
-      if (!t.assignee || !(t.assignee in next)) continue;
-      next[t.assignee].open += 1;
-      if (t.due_date && t.due_date <= today) next[t.assignee].due += 1;
+      const people = membersFor(t.assignee);
+      if (!people.length) continue;
+      const due = !!t.due_date && t.due_date <= today;
+      for (const counter of [totals, ...people.map((name) => next[name])]) {
+        counter.open += 1;
+        if (due) counter.due += 1;
+      }
     }
     setRadar(next);
+    setTaskTotals(totals);
   }, [sb]);
 
   const load = useCallback(async () => {
@@ -109,5 +117,5 @@ export function useCosPreview() {
     if (!pulse || Date.now() - new Date(pulse.at).getTime() > PULSE_STALE_MS) void refreshPulse();
   }, [loaded, pulse, refreshPulse]);
 
-  return { loaded, dump, checkins, radar, decision, pulse, pulseBusy, pulseError, refreshPulse, reload: load, partners: PARTNER_NAMES };
+  return { loaded, dump, checkins, radar, taskTotals, decision, pulse, pulseBusy, pulseError, refreshPulse, reload: load, partners: PARTNER_NAMES };
 }

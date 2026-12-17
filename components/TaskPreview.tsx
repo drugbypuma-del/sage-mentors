@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { CircleCheck, Plus, X } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
-import { EVERYONE, MEMBER_NAMES, expandAssignee, isAssigneeChoice } from "@/lib/team";
+import { EVERYONE, MEMBER_NAMES, isAssigneeChoice } from "@/lib/team";
 import type { DraftTask } from "@/lib/types";
 import { ErrorNote } from "@/components/ui";
 import { notifyTasks } from "@/lib/push";
@@ -37,17 +37,14 @@ export function TaskPreview({ initial, source }: { initial: DraftTask[]; source:
   const update = (i: number, patch: Partial<DraftTask>) =>
     setItems((list) => list.map((t, idx) => (idx === i ? { ...t, ...patch } : t)));
 
-  // "Everyone" becomes 4 separate tasks, one per teammate, so each can be checked off alone.
   const rows = items
     .filter((t) => t.title.trim())
-    .flatMap((t) =>
-      expandAssignee(t.assignee).map((assignee) => ({
-        title: t.title.trim().slice(0, 300),
-        assignee,
-        due_date: t.due_date || null,
-        source,
-      })),
-    );
+    .map((t) => ({
+      title: t.title.trim().slice(0, 300),
+      assignee: t.assignee,
+      due_date: t.due_date || null,
+      source,
+    }));
 
   const save = async () => {
     if (!rows.length) return;

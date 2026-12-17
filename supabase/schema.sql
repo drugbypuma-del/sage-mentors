@@ -93,7 +93,7 @@ create table if not exists public.tasks (
   id           uuid primary key default gen_random_uuid(),
   title        text not null check (char_length(title) between 1 and 300),
   notes        text,
-  assignee     text check (assignee in ('Dario', 'Endre', 'Todd', 'Joleen')),
+  assignee     text check (assignee in ('Dario', 'Endre', 'Todd', 'Joleen', 'Everyone')),
   status       text not null default 'todo' check (status in ('todo', 'doing', 'done')),
   due_date     date,
   source       text not null default 'manual' check (source in ('manual', 'meeting', 'ai', 'chief')),
@@ -103,6 +103,10 @@ create table if not exists public.tasks (
   completed_at timestamptz
 );
 create index if not exists tasks_status_idx on public.tasks (status, due_date);
+-- Upgrade older installs: one shared task can be assigned to 'Everyone'.
+alter table public.tasks drop constraint if exists tasks_assignee_check;
+alter table public.tasks add constraint tasks_assignee_check
+  check (assignee in ('Dario', 'Endre', 'Todd', 'Joleen', 'Everyone'));
 
 create table if not exists public.pinned_files (
   id            uuid primary key default gen_random_uuid(),

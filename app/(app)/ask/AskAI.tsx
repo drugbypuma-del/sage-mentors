@@ -247,7 +247,7 @@ export function AskAI() {
     setMessages(history);
 
     // 1) Ask the AI. In shared threads, tell it who asked each question.
-    let reply: { text: string; label: string };
+    let reply: { text: string; label: string; tasks: DraftTask[] };
     try {
       const r = await askAI({
         mode: "chat",
@@ -257,7 +257,7 @@ export function AskAI() {
           content: isShared && m.role === "user" ? `${m.sender_name ?? "Teammate"}: ${m.content}` : m.content,
         })),
       });
-      reply = { text: r.text ?? "", label: labelFor(model, r.model, r.backup) };
+      reply = { text: r.text ?? "", label: labelFor(model, r.model, r.backup), tasks: r.tasks ?? [] };
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setMessages((list) => list.filter((m) => m.id !== pending.id));
@@ -265,6 +265,11 @@ export function AskAI() {
       setBusy(false);
       return;
     }
+
+    // If the reply came with tasks, show them under it, ready to check and add to the Action Board.
+    const offerTasks = (messageId: string) => {
+      if (reply.tasks.length) setTaskStates((s) => ({ ...s, [messageId]: { loading: false, tasks: reply.tasks, runId: 1 } }));
+    };
 
     // 2) Save: create the thread on its first question, then store both messages.
     let threadId = startedIn;
@@ -280,7 +285,9 @@ export function AskAI() {
         .select()
         .single();
       if (error || !data) {
-        setMessages((list) => [...list, { ...pending, id: tempId(), role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI" }]);
+        const unsavedId = tempId();
+        setMessages((list) => [...list, { ...pending, id: unsavedId, role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI" }]);
+        offerTasks(unsavedId);
         setError("The answer is shown but could not be saved. Check your connection.");
         setBusy(false);
         return;
@@ -313,13 +320,17 @@ export function AskAI() {
 
     if (activeRef.current === threadId) {
       if (saveError || !saved) {
+        const unsavedId = tempId();
         setMessages((list) => [
           ...list,
-          { ...pending, id: tempId(), thread_id: threadId!, role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI", created_at: answeredAt.toISOString() },
+          { ...pending, id: unsavedId, thread_id: threadId!, role: "assistant", content: reply.text, model_label: reply.label, sender_name: "AI", created_at: answeredAt.toISOString() },
         ]);
+        offerTasks(unsavedId);
         setError("The answer is shown but could not be saved. Check your connection.");
       } else {
         const rows = saved as AIMessage[];
+        const answer = rows.find((r) => r.role === "assistant");
+        if (answer) offerTasks(answer.id);
         setMessages((list) => {
           const kept = list.filter((m) => m.id !== pending.id && !rows.some((r) => r.id === m.id));
           return [...kept, ...rows].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));

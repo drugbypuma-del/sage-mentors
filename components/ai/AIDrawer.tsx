@@ -216,6 +216,8 @@ function DraftTab() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<DraftTask[]>([]);
+  const [runId, setRunId] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const current = DRAFT_KINDS.find((k) => k.id === kind)!;
@@ -225,9 +227,12 @@ function DraftTab() {
     setBusy(true);
     setError(null);
     setResult(null);
+    setTasks([]);
     try {
       const r = await askAI({ mode: "draft", input: text, kind });
       setResult(r.text ?? "");
+      setTasks(r.tasks ?? []);
+      setRunId((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
     } finally {
@@ -294,6 +299,7 @@ function DraftTab() {
           />
         </div>
       )}
+      {tasks.length > 0 && <TaskPreview key={runId} initial={tasks} source="ai" />}
     </div>
   );
 }

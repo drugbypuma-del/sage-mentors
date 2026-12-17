@@ -7,8 +7,8 @@ import { notifyTasks } from "@/lib/push";
 import {
   EVERYONE,
   MEMBER_NAMES,
-  expandAssignee,
   isAssigneeChoice,
+  membersFor,
   type AssigneeChoice,
   type MemberName,
 } from "@/lib/team";
@@ -74,7 +74,7 @@ export function ActionBoard() {
     };
   }, [sb]);
 
-  const visible = useMemo(() => (filter === "all" ? tasks : tasks.filter((t) => t.assignee === filter)), [tasks, filter]);
+  const visible = useMemo(() => (filter === "all" ? tasks : tasks.filter((t) => membersFor(t.assignee).includes(filter))), [tasks, filter]);
 
   const byColumn = useMemo(() => {
     const cols: Record<TaskStatus, Task[]> = { todo: [], doing: [], done: [] };
@@ -90,22 +90,19 @@ export function ActionBoard() {
     if (!title.trim()) return;
     setAdding(true);
     setError(null);
-    // "Everyone" creates 4 separate tasks, one per teammate.
-    const rows = expandAssignee(assignee || null).map((who) => ({
-      title: title.trim(),
-      assignee: who,
-      due_date: due || null,
-      source: "manual",
-    }));
-    const { data, error } = await sb.from("tasks").insert(rows).select();
+    const { data, error } = await sb
+      .from("tasks")
+      .insert({ title: title.trim(), assignee: assignee || null, due_date: due || null, source: "manual" })
+      .select()
+      .single();
     setAdding(false);
     if (error || !data) {
-      setError(rows.length > 1 ? "Could not add the tasks. Please try again." : "Could not add the task. Please try again.");
+      setError("Could not add the task. Please try again.");
       return;
     }
-    const added = data as Task[];
-    notifyTasks(added.map((t) => t.id));
-    setTasks((list) => [...list, ...added.filter((t) => !list.some((x) => x.id === t.id))]);
+    const added = data as Task;
+    notifyTasks([added.id]);
+    setTasks((list) => (list.some((x) => x.id === added.id) ? list : [...list, added]));
     setTitle("");
     setDue("");
   };
@@ -203,7 +200,7 @@ export function ActionBoard() {
               filter === n ? "border-tasks bg-tasks-soft text-tasks" : "border-line bg-card hover:border-tasks"
             }`}
           >
-            {n === "all" ? "Everyone" : n === me.name ? "Me" : n}
+            {n === "all" ? "All tasks" : n === me.name ? "Me" : n}
           </button>
         ))}
       </div>

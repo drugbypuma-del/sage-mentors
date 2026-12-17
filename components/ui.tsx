@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
-import { LoaderCircle } from "lucide-react";
-import { MEMBER_AVATAR, type MemberName } from "@/lib/team";
+import { LoaderCircle, Users } from "lucide-react";
+import { EVERYONE, MEMBER_AVATAR, type AssigneeChoice } from "@/lib/team";
 import { TONES, type Tone } from "@/lib/tones";
 
 export function PageTitle({
@@ -34,14 +34,14 @@ export function PageTitle({
   );
 }
 
-export function Avatar({ name, size = "md" }: { name: MemberName | "Teammate"; size?: "sm" | "md" }) {
+export function Avatar({ name, size = "md" }: { name: AssigneeChoice | "Teammate"; size?: "sm" | "md" }) {
   const dims = size === "sm" ? "h-7 w-7 text-sm" : "h-10 w-10 text-base";
   return (
     <span
       aria-hidden
       className={`inline-flex shrink-0 items-center justify-center rounded-full font-bold ${dims} ${MEMBER_AVATAR[name]}`}
     >
-      {name.charAt(0)}
+      {name === EVERYONE ? <Users size={size === "sm" ? 14 : 18} /> : name.charAt(0)}
     </span>
   );
 }

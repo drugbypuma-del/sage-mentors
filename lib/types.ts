@@ -1,6 +1,6 @@
 import type { Attachment } from "./attachments";
 import type { ChannelId } from "./channels";
-import type { AssigneeChoice, MemberName, PartnerName } from "./team";
+import type { AssigneeChoice, PartnerName } from "./team";
 
 export type TaskStatus = "todo" | "doing" | "done";
 export type FileKind = "doc" | "sheet" | "slides" | "folder" | "pdf" | "link";
@@ -22,7 +22,7 @@ export interface Task {
   id: string;
   title: string;
   notes: string | null;
-  assignee: MemberName | null;
+  assignee: AssigneeChoice | null;
   status: TaskStatus;
   due_date: string | null;
   source: string;

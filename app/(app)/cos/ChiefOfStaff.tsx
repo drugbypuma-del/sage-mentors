@@ -69,8 +69,7 @@ export function ChiefOfStaff() {
   const anyCheckin = preview.partners.some((p) => preview.checkins[p]);
 
   // Card 5: Action Board (open/due per partner)
-  const totalOpen = MEMBER_NAMES.reduce((n, m) => n + preview.radar[m].open, 0);
-  const totalDue = MEMBER_NAMES.reduce((n, m) => n + preview.radar[m].due, 0);
+  const { open: totalOpen, due: totalDue } = preview.taskTotals;
 
   return (
     <>

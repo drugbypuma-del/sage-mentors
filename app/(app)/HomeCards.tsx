@@ -8,6 +8,7 @@ import { useAI } from "@/components/ai/AIProvider";
 import { GridCard } from "@/components/GridCard";
 import { dueLabel, greeting } from "@/lib/dates";
 import { eventWhen } from "@/lib/calendar";
+import { EVERYONE } from "@/lib/team";
 import type { CalendarEvent, Task } from "@/lib/types";
 
 interface Counts {
@@ -36,12 +37,12 @@ export function HomeCards() {
       sb.from("messages").select("id", { count: "exact", head: true }).gt("created_at", since).neq("user_id", me.id),
       sb.from("pinned_files").select("id", { count: "exact", head: true }),
       sb.from("tasks").select("id", { count: "exact", head: true }).neq("status", "done"),
-      sb.from("tasks").select("id", { count: "exact", head: true }).neq("status", "done").eq("assignee", me.name),
+      sb.from("tasks").select("id", { count: "exact", head: true }).neq("status", "done").in("assignee", [me.name, EVERYONE]),
       sb
         .from("tasks")
         .select("*")
         .neq("status", "done")
-        .eq("assignee", me.name)
+        .in("assignee", [me.name, EVERYONE])
         .order("due_date", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: true })
         .limit(3),

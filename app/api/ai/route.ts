@@ -3,9 +3,10 @@ import { messageText } from "@/lib/attachments";
 import { getTeamUser } from "@/lib/supabase/server";
 import { AIError, chat, chatMessages, extractJson } from "@/lib/openrouter";
 import { DEFAULT_MODEL, isAIModelId, type ChatTurn } from "@/lib/ai-models";
+import { cleanDraftTasks, splitTasks, taskInstructions } from "@/lib/ai-tasks";
 import { CHANNELS, isChannel } from "@/lib/channels";
-import { MEMBER_NAMES, isAssigneeChoice, isPartnerName, nameForEmail } from "@/lib/team";
-import type { DraftTask, Message, OrganizedDump, Task } from "@/lib/types";
+import { MEMBER_NAMES, isPartnerName, nameForEmail } from "@/lib/team";
+import type { Message, OrganizedDump, Task } from "@/lib/types";
 import { todayISO } from "@/lib/dates";
 
 export const dynamic = "force-dynamic";
@@ -82,22 +83,13 @@ Keep it under 150 words.`,
           `${ABOUT} Turn meeting notes into clear tasks. Today is ${todayISO()}.
 Reply with ONLY a JSON object, no other words:
 {"tasks":[{"title":"Start with a verb. Max 10 words.","assignee":"Dario|Endre|Todd|Joleen|Everyone|null","due_date":"YYYY-MM-DD or null"}]}
-Rules: only set a person's name as assignee if the notes clearly name that person. If the task is for "everyone", "all of us", "the whole team", "each of us", or all 4 people, set assignee to "Everyone". Otherwise use null. Turn words like "Friday" into a real date after today. Max 15 tasks. Skip anything that is not a to-do.`,
+Rules: only set a person's name as assignee if the notes clearly name that person. If the task is for "everyone", "all of us", "the whole team", "each of us", or all 4 people, make ONE task with assignee "Everyone", never one per person. Otherwise use null. Turn words like "Friday" into a real date after today. Max 15 tasks. Skip anything that is not a to-do.`,
           input,
           { maxTokens: 1200 },
         );
         const parsed = extractJson<{ tasks?: unknown[] }>(raw);
         if (!parsed || !Array.isArray(parsed.tasks)) throw new AIError("Sage could not find tasks. Try again or add more detail.");
-        const tasks: DraftTask[] = parsed.tasks
-          .map((t) => t as Record<string, unknown>)
-          .filter((t) => typeof t?.title === "string" && t.title.trim())
-          .slice(0, 15)
-          .map((t) => ({
-            title: String(t.title).trim().slice(0, 300),
-            assignee: isAssigneeChoice(t.assignee) ? t.assignee : null,
-            due_date: typeof t.due_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.due_date) ? t.due_date : null,
-          }));
-        return NextResponse.json({ tasks });
+        return NextResponse.json({ tasks: cleanDraftTasks(parsed.tasks) });
       }
 
       case "draft": {
@@ -110,10 +102,12 @@ Rules: only set a person's name as assignee if the notes clearly name that perso
             : kind === "curriculum"
               ? "Write a session plan for teens. Include: **Goal** (1 line), **Time needed**, **Warm-up**, **Main activity** (numbered steps), **Talk about it** (3 questions), **Wrap-up**. Keep it practical."
               : "Write what the teammate asks for.";
-        const text = await chat(`${ABOUT} ${guide} ${PLAIN} Use "- " for bullet points and **bold** for headings.`, input, {
-          maxTokens: 1500,
-        });
-        return NextResponse.json({ text });
+        const reply = await chat(
+          `${ABOUT} ${guide} ${PLAIN} Use "- " for bullet points and **bold** for headings.\n\n${taskInstructions(nameForEmail(user.email), todayISO())}`,
+          input,
+          { maxTokens: 1500 },
+        );
+        return NextResponse.json(splitTasks(reply));
       }
 
       case "organize": {
@@ -206,13 +200,13 @@ Reply with exactly 2 short sentences, under 45 words in total. Use names. Mentio
           [
             {
               role: "system",
-              content: `${ABOUT} You are a helpful thinking partner for the team: brainstorming, research, and drafting plans. Be clear, practical, and well organized. Use short paragraphs, "- " bullets, and **bold** headings when they help. Prefer plain English.`,
+              content: `${ABOUT} You are a helpful thinking partner for the team: brainstorming, research, and drafting plans. Be clear, practical, and well organized. Use short paragraphs, "- " bullets, and **bold** headings when they help. Prefer plain English.\n\n${taskInstructions(nameForEmail(user.email), todayISO())}`,
             },
             ...kept,
           ],
           { model, maxTokens: 4000 },
         );
-        return NextResponse.json({ text: result.text, model: result.model, backup: result.backup });
+        return NextResponse.json({ ...splitTasks(result.text), model: result.model, backup: result.backup });
       }
 
       default:
