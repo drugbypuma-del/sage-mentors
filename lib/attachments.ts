@@ -95,22 +95,60 @@ function safeName(name: string) {
   return `${base || "file"}${ext ? `.${ext}` : ""}`;
 }
 
+/**
+ * Reads the whole file first. On phones, a file picked from Google Drive or
+ * another cloud app may not really be on the device, and reading it fails;
+ * catching that here gives a clear message instead of a vague upload error.
+ */
+async function readFile(file: File): Promise<Blob> {
+  try {
+    const bytes = await file.arrayBuffer();
+    if (!bytes.byteLength) throw new Error("empty");
+    return new Blob([bytes], { type: file.type });
+  } catch {
+    throw new Error(
+      `"${file.name}" couldn't be read from this device. If it's in Google Drive or another cloud app, download it to your phone first, then attach it again.`,
+    );
+  }
+}
+
+/** Turns a storage error into a plain-English reason. */
+function uploadProblem(file: File, message: string): string {
+  if (/size|large|413/i.test(message)) {
+    return `"${file.name}" is too big. The limit is ${formatBytes(MAX_FILE_BYTES)} per file.`;
+  }
+  if (/mime|content.?type/i.test(message)) {
+    return `"${file.name}" is a file type that can't be attached. Use a PDF, an image, or a Word, Excel, PowerPoint, text or CSV file.`;
+  }
+  if (/row-level security|unauthori[sz]ed|403|jwt|token/i.test(message)) {
+    return `"${file.name}" was refused: your sign-in may have run out. Sign out, sign back in, and try again.`;
+  }
+  if (/fetch|network|load failed|timeout/i.test(message)) {
+    return `"${file.name}" did not upload because the connection dropped. Check your internet and try again.`;
+  }
+  return `"${file.name}" did not upload (${message.slice(0, 120)}). Please try again.`;
+}
+
 /** Uploads files to the private bucket, inside the sender's own folder. */
 export async function uploadAttachments(sb: SupabaseClient, userId: string, files: File[]): Promise<Attachment[]> {
   const done: Attachment[] = [];
   try {
+    // Makes sure the sign-in is fresh; a phone left idle can hold an expired one.
+    await sb.auth.getSession();
     for (const file of files) {
       const type = fileTypeOf(file);
       if (!type) throw new Error(problemWith(file) ?? "That file can't be attached.");
+      const body = await readFile(file);
       const path = `${userId}/${crypto.randomUUID()}/${safeName(file.name)}`;
-      const { error } = await sb.storage.from(CHAT_BUCKET).upload(path, file, { contentType: type, upsert: false });
+      const put = () => sb.storage.from(CHAT_BUCKET).upload(path, body, { contentType: type, upsert: false });
+      let { error } = await put().catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) }));
+      // One quiet retry for a dropped connection on mobile data.
+      if (error && /fetch|network|load failed|timeout/i.test(error.message)) {
+        ({ error } = await put().catch((e: unknown) => ({ error: e instanceof Error ? e : new Error(String(e)) })));
+      }
       if (error) {
-        const tooBig = /size|large|413/i.test(error.message);
-        throw new Error(
-          tooBig
-            ? `"${file.name}" is too big. The limit is ${formatBytes(MAX_FILE_BYTES)} per file.`
-            : `"${file.name}" did not upload. Please try again.`,
-        );
+        console.error("Chat file upload failed", file.name, error);
+        throw new Error(uploadProblem(file, error.message));
       }
       done.push({ path, name: file.name.slice(0, 200), size: file.size, type });
     }
